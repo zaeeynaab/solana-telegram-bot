@@ -24,7 +24,7 @@ DEFAULT_THRESHOLDS = {
     # so >= 20 marks roughly the top fifth; bundler_rate median 28.7, p90 95.
     "smart_money_min": 20,  # smart_money_count at call to emit smart_money_entry
     "risk_rug_ratio": 20.0,
-    "risk_bundler_rate": 90.0,
+    "risk_bundler_rate": 99.0,  # >= 99 (with rug >= 20 or top-10 >= 50) flags ~8% of live calls
     "risk_top10_rate": 50.0,
 }
 

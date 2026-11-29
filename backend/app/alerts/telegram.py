@@ -30,7 +30,7 @@ ALERT_TYPES: dict[str, dict] = {
                  "description": "New CORESIGHT call"},
     "smart_money_entry": {"event": "smart_money_entry", "params": {"min_smart_money": 20},
                           "description": "Multiple smart-money wallets in a token at call time"},
-    "new_peak": {"event": "new_peak", "params": {"min_multiple": 2.0},
+    "new_peak": {"event": "new_peak", "params": {"min_multiple": 3.0},
                  "description": "Called token reaches a new peak multiple"},
     "narrative_momentum": {"event": "narrative_momentum", "params": {"min_calls_24h": 3, "min_ratio": 2.0},
                            "description": "Increased call activity in a narrative"},
@@ -39,6 +39,9 @@ ALERT_TYPES: dict[str, dict] = {
     "new_smart_wallet": {"event": "new_smart_wallet", "params": {"min_total_profit_usd": 0},
                          "description": "Newly listed CORESIGHT smart wallet"},
 }
+
+# Enabled on a fresh install (owner's choice, 2026-11-29). Others start disabled.
+DEFAULT_ENABLED = {"smart_money_entry", "new_peak", "narrative_momentum", "risk_flag", "new_smart_wallet"}
 
 UNSUPPORTED_ALERTS = {
     "tracked_wallet_buy": "CORESIGHT API has no wallet transaction data.",
@@ -50,7 +53,7 @@ UNSUPPORTED_ALERTS = {
 def ensure_rules(s: Session) -> None:
     for t, spec in ALERT_TYPES.items():
         if s.get(AlertRule, t) is None:
-            s.add(AlertRule(alert_type=t, enabled=False, params=dict(spec["params"])))
+            s.add(AlertRule(alert_type=t, enabled=t in DEFAULT_ENABLED, params=dict(spec["params"])))
     s.flush()
 
 
@@ -65,7 +68,7 @@ def passes(rule: AlertRule, ev: ActivityEvent) -> bool:
     if t == "smart_money_entry":
         return (d.get("smart_money_count") or 0) >= int(p.get("min_smart_money", 20))
     if t == "new_peak":
-        return (d.get("peak_multiple") or 0) >= float(p.get("min_multiple", 2.0))
+        return (d.get("peak_multiple") or 0) >= float(p.get("min_multiple", 3.0))
     if t == "new_smart_wallet":
         return (d.get("total_profit_usd") or 0) >= float(p.get("min_total_profit_usd") or 0)
     return True
