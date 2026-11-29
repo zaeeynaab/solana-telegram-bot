@@ -438,6 +438,34 @@ def smart_wallet_detail(address: str, s: Session = S):
             "narratives": sorted({n["name"] for c in calls for n in narratives_for_mint(s, c.mint)})}
 
 
+# ------------------------------------------------------------------ clusters
+CLUSTER_UNSUPPORTED = [
+    {"signal": "Synchronized token entries", "reason": "Needs per-wallet buy timestamps; the CORESIGHT API provides none."},
+    {"signal": "Similar entry and exit patterns", "reason": "Needs per-wallet trade history; not in the CORESIGHT API."},
+    {"signal": "Configurable detection windows (5m–24h)", "reason": "Windows apply to entry timestamps, which are unavailable."},
+]
+
+
+@router.get("/clusters")
+def clusters(min_shared: int = Query(2, ge=2, le=20), min_smart_money: int = Query(3, ge=1, le=100), s: Session = S):
+    from ..engines.clusters import co_trading
+
+    concentrated = s.execute(
+        select(Token, Call).join(Call, Call.mint == Token.mint)
+        .where(Call.smart_money_count >= min_smart_money).order_by(Call.called_at.desc()).limit(50)
+    ).all()
+    return {
+        "co_trading": co_trading(s, min_shared=min_shared),
+        "smart_money_concentration": [
+            {**token_row(t, c),
+             "explanation": f"{c.smart_money_count} smart-money wallets were in this token when CORESIGHT called it "
+                            f"(CORESIGHT smart_money_count, threshold {min_smart_money}). Wallet identities are not provided."}
+            for t, c in concentrated],
+        "smart_wallets_available": bool((get_setting(s, "smart_wallets_status") or {}).get("available")),
+        "unsupported": CLUSTER_UNSUPPORTED,
+    }
+
+
 # ------------------------------------------------------------------ tracked wallets
 def _wallet_dict(s: Session, w: TrackedWallet) -> dict:
     sw = s.get(SmartWallet, w.address)

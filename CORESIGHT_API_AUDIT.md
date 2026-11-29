@@ -12,7 +12,7 @@ Status: **Documentation verified; authenticated testing pending** (no API key av
 | Site Terms of Use (modal on coresightbot.app) | Usage / retention restrictions | Read in full. It covers only the Telegram "Alpha" alert subscription. |
 | `coresightbot.vercel.app/docs` (Telegram bot docs) | Bot commands such as `/cabal` and `/walletpnl` | **Not reachable from this environment.** A search-engine summary says `/cabal` takes 1–5 token mints and returns top traders as CSV via Telegram. That is a **bot feature, not an API endpoint**. |
 
-Total requests made to the CORESIGHT API so far: **2** (one redirected, one 401). No quota consumed.
+Total requests made to the CORESIGHT API so far: **4**, all unauthenticated: one redirect, and three `401 invalid_key`, the last made by the application's own collector, confirming its auth-failure handling. No quota consumed.
 
 ## 2. Connection basics
 
