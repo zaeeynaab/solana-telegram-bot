@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Narrative Radar: one-command setup for a fresh Ubuntu 22.04 / 24.04 server.
+# Narrative Radar: one-command setup for a fresh Ubuntu 22.04 / 24.04 server (512 MB RAM is enough).
 #
 #   curl -fsSL https://raw.githubusercontent.com/zaeeynaab/solana-telegram-bot/claude/narrative-radar-solana-jsc1hg/deploy/setup_server.sh | sudo bash
 #
@@ -37,11 +37,6 @@ export DEBIAN_FRONTEND=noninteractive
 apt-get update -qq
 apt-get install -y -qq python3 python3-venv python3-pip git curl ca-certificates gnupg debian-keyring debian-archive-keyring apt-transport-https ufw >/dev/null
 
-if ! command -v node >/dev/null || [ "$(node -p 'process.versions.node.split(".")[0]')" -lt 18 ]; then
-  say "Installing Node.js 20"
-  curl -fsSL https://deb.nodesource.com/setup_20.x | bash - >/dev/null
-  apt-get install -y -qq nodejs >/dev/null
-fi
 
 if ! command -v caddy >/dev/null; then
   say "Installing Caddy (HTTPS web server)"
@@ -50,7 +45,7 @@ if ! command -v caddy >/dev/null; then
   apt-get update -qq && apt-get install -y -qq caddy >/dev/null
 fi
 
-# Small servers (1 GB RAM) can run out of memory while building the dashboard: add swap once.
+# Add 1 GB swap once as a safety margin on small (512 MB / 1 GB) servers.
 if [ "$(swapon --show | wc -l)" -eq 0 ] && [ ! -f /swapfile ]; then
   say "Adding 1 GB swap"
   fallocate -l 1G /swapfile && chmod 600 /swapfile && mkswap /swapfile >/dev/null && swapon /swapfile
@@ -92,8 +87,15 @@ say "Installing the backend"
 "$APP_DIR/.venv/bin/pip" install -q --upgrade pip
 "$APP_DIR/.venv/bin/pip" install -q -r "$APP_DIR/backend/requirements.txt"
 
-say "Building the dashboard"
-(cd "$APP_DIR/frontend" && npm ci --no-audit --no-fund --loglevel=error && npm run build --silent) >/dev/null
+# The dashboard ships pre-built in frontend/dist, so small servers (512 MB) never need Node.js.
+if [ ! -f "$APP_DIR/frontend/dist/index.html" ]; then
+  say "Building the dashboard"
+  if ! command -v node >/dev/null || [ "$(node -p 'process.versions.node.split(".")[0]')" -lt 18 ]; then
+    curl -fsSL https://deb.nodesource.com/setup_20.x | bash - >/dev/null
+    apt-get install -y -qq nodejs >/dev/null
+  fi
+  (cd "$APP_DIR/frontend" && npm ci --no-audit --no-fund --loglevel=error && npm run build --silent) >/dev/null
+fi
 
 mkdir -p "$APP_DIR/backend/data"
 chown -R "$APP_USER:$APP_USER" "$APP_DIR"

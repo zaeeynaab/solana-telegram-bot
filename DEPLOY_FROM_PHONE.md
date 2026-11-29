@@ -3,7 +3,7 @@
 About 15 minutes, done entirely in your phone's browser. Afterwards Narrative Radar runs **24/7 on the server**:
 it keeps collecting data and sending Telegram alerts while your phone is off or offline.
 
-Cost: about **$6/month** (DigitalOcean's smallest "Basic" server). You can delete the server at any time to stop paying.
+Cost: **$4/month** (DigitalOcean's smallest "Basic" server, 512 MB, which is enough). New accounts may be asked for a small prepayment the first time; it becomes credit toward your bills. You can delete the server at any time to stop paying.
 
 Have these ready (use the **new** keys if you rotated them):
 * your CORESIGHT API key (coresightbot.app/api/dashboard)
@@ -16,7 +16,7 @@ Have these ready (use the **new** keys if you rotated them):
 2. Tap **Create → Droplets**.
 3. **Region:** any (for example Frankfurt or New York).
 4. **Image:** **Ubuntu 24.04 (LTS) x64**.
-5. **Size:** **Basic → Regular → $6/month** (1 GB RAM).
+5. **Size:** **Basic → Regular → $4/month** (512 MB RAM).
 6. **Authentication:** choose **Password** and set a strong root password. Save it in your password manager.
 7. Tap **Create Droplet** and wait about a minute until it shows an IP address.
 
