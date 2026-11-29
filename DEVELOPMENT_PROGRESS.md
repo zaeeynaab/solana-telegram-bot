@@ -15,11 +15,11 @@ _Last updated: 2026-11-29_
 | Token intelligence: search, sort, filter, pagination, detail page | ✓ | ✓ | ✓ | ✓ | |
 | Smart money: ranking engine, wallet profile, tracked wallets (names, labels, notes, follow) | ✓ | ✓ | ✓ | ✓ + browser flow | Smart-wallets endpoint not live at CORESIGHT |
 | Wallet clusters: co-trading groups with evidence, smart-money concentration | ✓ | n/a | ✓ | ✓ | |
-| Telegram alerts: 7 rule types, thresholds, dedupe, retry, history, test | ✓ | ✓ | ✓ | 3 tests (mocked Telegram) | Waiting for bot token |
+| Telegram alerts: 7 rule types, thresholds, dedupe, retry, history, test | ✓ | ✓ | ✓ | 3 tests (mocked Telegram) | Bot token valid; waiting for owner to press Start |
 | Watchlists | ✓ | ✓ | ✓ | ✓ + browser flow | |
 | Settings: status, quota, rate limit, jobs, intervals, thresholds, request log | ✓ | ✓ | ✓ | ✓ | |
 | CSV/JSON export of all datasets | ✓ | n/a | ✓ | ✓ | |
-| Live / historical data mode banner | ✓ | n/a | ✓ | ✓ | Shows "historical: key rejected" live |
+| Live / historical data mode banner | ✓ | n/a | ✓ | ✓ | ✓ |
 | Responsive dark dashboard | n/a | n/a | ✓ | 5 UI tests; no horizontal scroll at 390px | |
 
 Test status: backend 35/35 passing, frontend 5/5 passing, `tsc` clean, production build OK.
@@ -36,8 +36,8 @@ Test status: backend 35/35 passing, frontend 5/5 passing, `tsc` clean, productio
 
 1. ~~Live verification~~: done (see CORESIGHT_API_AUDIT.md §11). Fixed: `/v1/stats` has no `meta`, so the plan now
    comes from the rate-limit header. Default thresholds recalibrated on real data.
-2. Set `sync_changes` to 15 minutes for Starter (Settings).
-3. Once the bot has been started: send a test alert and send a test alert; enable the chosen rules.
+2. ~~Set `sync_changes` to 15 minutes for Starter~~: done.
+3. Once the bot has been started: send a test alert, then enable the chosen rules.
 4. Optional: code-split the frontend bundle; add Alembic migrations before moving to PostgreSQL.
 
 ## Known errors
