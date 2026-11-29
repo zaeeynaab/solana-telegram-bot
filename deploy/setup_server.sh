@@ -4,7 +4,7 @@
 #   curl -fsSL https://raw.githubusercontent.com/zaeeynaab/solana-telegram-bot/claude/narrative-radar-solana-jsc1hg/deploy/setup_server.sh | sudo bash
 #
 # What it does:
-#   * installs Python, Node.js, git and Caddy (web server with automatic HTTPS)
+#   * installs Python, git and Caddy (web server with automatic HTTPS)
 #   * downloads Narrative Radar to /opt/narrative-radar and builds it
 #   * asks for your CORESIGHT key, Telegram token/chat id and a dashboard password
 #   * runs the app as a background service that restarts on failure and after reboots
