@@ -20,12 +20,9 @@ among CORESIGHT smart wallets (once that data exists), and narrative momentum fr
 
 ## Current operational status
 
-* **No valid CORESIGHT key is configured yet.** The live API answers `401 invalid_key` without one (verified).
-  All collectors, ingestion and UI are implemented and tested against documented response shapes, but no live
-  CORESIGHT records have been collected or inspected yet. Field handling should be re-verified on the first live
-  sync (see DEVELOPMENT_PROGRESS.md).
-* **Telegram is not configured** (no bot token or chat id yet). Delivery logic is tested with a mocked Telegram API.
-* The plan obtained through the promo code is unknown until the first authenticated request.
+* CORESIGHT is live on the **Starter** plan: 15-minute data delay, 30-day history, 10,000 requests/month. Rejects and batch lookup need Pro.
+* Telegram delivery is waiting for the owner to press **Start** on the bot (Telegram returns "chat not found" until then).
+* `/v1/stats` returns its request time as `measured_at`, so every stats request stores a new snapshot (by design: one per collection run).
 
 ## Other notes
 

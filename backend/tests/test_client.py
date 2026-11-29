@@ -98,3 +98,13 @@ async def test_request_log_hook_never_contains_key():
     c = CoresightClient(BASE, "cs_test_secret", on_request=records.append)
     await c.stats()
     assert records and "cs_test_secret" not in repr(records)
+
+
+@respx.mock
+async def test_plan_from_rate_limit_when_no_meta():
+    # live /v1/stats returns a bare object without meta (verified 2026-11-29)
+    respx.get(f"{BASE}/v1/stats").mock(return_value=httpx.Response(
+        200, json={"window": "7d", "calls": 1}, headers={"X-RateLimit-Limit": "30", "X-RateLimit-Remaining": "29"}))
+    c, _ = mk()
+    await c.stats()
+    assert c.state.plan == "starter"

@@ -61,7 +61,7 @@ All configuration is via environment variables (or `backend/.env`); see [.env.ex
 ## Tests
 
 ```bash
-cd backend && ../.venv/bin/python -m pytest -q     # 34 tests: client, ingestion, jobs, alerts, ranking, clusters, API
+cd backend && ../.venv/bin/python -m pytest -q     # 35 tests: client, ingestion, jobs, alerts, ranking, clusters, API
 cd frontend && npm test                             # 5 UI tests
 ```
 

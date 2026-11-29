@@ -12,7 +12,7 @@ from .conftest import M1, M2, W1, call_rec
 def api():
     bootstrap()
     with db.SessionLocal() as s:
-        upsert_call(s, call_rec(M1, "AGENT", smc=3), endpoint="/v1/calls", backfill=False)
+        upsert_call(s, call_rec(M1, "AGENT", smc=25), endpoint="/v1/calls", backfill=False)
         upsert_call(s, call_rec(M2, "BBB", smc=0, peak=2.4, status="measured"), endpoint="/v1/calls", backfill=False)
         s.commit()
     with TestClient(create_app()) as c:
@@ -47,7 +47,7 @@ def test_tokens_search_sort_detail(api):
     r = api.get("/api/tokens", params={"sort": "smart_money", "min_smart_money": 1}).json()
     assert [i["mint"] for i in r["items"]] == [M1]
     d = api.get(f"/api/tokens/{M1}").json()
-    assert d["call"]["smart_money_count"] == 3 and d["history"] and "live_price" in d["unavailable"]
+    assert d["call"]["smart_money_count"] == 25 and d["history"] and "live_price" in d["unavailable"]
     assert api.get("/api/tokens/bad!").status_code == 400
 
 
@@ -87,8 +87,8 @@ def test_alert_rules_update_and_validation(api):
 
 def test_settings_validation(api):
     assert api.put("/api/settings", json={"intervals": {"sync_changes": 1}}).status_code == 422
-    r = api.put("/api/settings", json={"intervals": {"sync_changes": 15}, "event_thresholds": {"smart_money_min": 3}})
-    assert r.json()["intervals_minutes"]["sync_changes"] == 15 and r.json()["event_thresholds"]["smart_money_min"] == 3
+    r = api.put("/api/settings", json={"intervals": {"sync_changes": 15}, "event_thresholds": {"smart_money_min": 30}})
+    assert r.json()["intervals_minutes"]["sync_changes"] == 15 and r.json()["event_thresholds"]["smart_money_min"] == 30
 
 
 def test_exports(api):

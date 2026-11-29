@@ -20,9 +20,11 @@ from ..models import (
 from ..util import get_setting, is_solana_address, parse_ts
 
 DEFAULT_THRESHOLDS = {
-    "smart_money_min": 2,  # smart_money_count at call to emit smart_money_entry
+    # Calibrated on 824 live calls (2026-10-30..11-29): median smart_money_count is 5 and p90 is 38,
+    # so >= 20 marks roughly the top fifth; bundler_rate median 28.7, p90 95.
+    "smart_money_min": 20,  # smart_money_count at call to emit smart_money_entry
     "risk_rug_ratio": 20.0,
-    "risk_bundler_rate": 20.0,
+    "risk_bundler_rate": 90.0,
     "risk_top10_rate": 50.0,
 }
 

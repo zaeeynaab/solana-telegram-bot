@@ -28,7 +28,7 @@ MAX_PER_RUN = 20
 ALERT_TYPES: dict[str, dict] = {
     "new_call": {"event": "new_call", "params": {"max_tier": None, "min_alpha_score": 0},
                  "description": "New CORESIGHT call"},
-    "smart_money_entry": {"event": "smart_money_entry", "params": {"min_smart_money": 2},
+    "smart_money_entry": {"event": "smart_money_entry", "params": {"min_smart_money": 20},
                           "description": "Multiple smart-money wallets in a token at call time"},
     "new_peak": {"event": "new_peak", "params": {"min_multiple": 2.0},
                  "description": "Called token reaches a new peak multiple"},
@@ -63,7 +63,7 @@ def passes(rule: AlertRule, ev: ActivityEvent) -> bool:
             return False
         return (d.get("alpha_score") or 0) >= float(p.get("min_alpha_score") or 0)
     if t == "smart_money_entry":
-        return (d.get("smart_money_count") or 0) >= int(p.get("min_smart_money", 2))
+        return (d.get("smart_money_count") or 0) >= int(p.get("min_smart_money", 20))
     if t == "new_peak":
         return (d.get("peak_multiple") or 0) >= float(p.get("min_multiple", 2.0))
     if t == "new_smart_wallet":

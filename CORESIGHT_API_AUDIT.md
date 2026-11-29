@@ -1,7 +1,7 @@
 # CORESIGHT API Audit
 
 Audit date: 2026-11-29
-Status: **Documentation verified; authenticated testing pending** (no API key available in this environment yet)
+Status: **Verified live with an authenticated key on 2026-11-29 (Starter plan).** See §11 for live findings.
 
 ## 1. Sources and method
 
@@ -150,8 +150,39 @@ GET https://www.coresightbot.app/api/v1/stats?window=7d    (no key)
 
 ## 10. Open items
 
-- [ ] API key needs to be added to the environment (header `x-api-key`, host `www.coresightbot.app`).
-- [ ] Determine the plan tier from the first authenticated response.
-- [ ] Replace §5 documentation samples with redacted live samples.
+- [x] API key configured (server-side `.env`, never committed).
+- [x] Plan determined: Starter.
+- [x] Live sample and live differences recorded in §11.
 - [ ] Confirm data-retention and redistribution terms with CORESIGHT (support: Telegram @coresightbot).
 - [ ] Owner decision: second data source for wallet and cluster features, or scope Narrative Radar to CORESIGHT call intelligence.
+
+## 11. Live verification (2026-11-29, authenticated, Starter plan)
+
+| Check | Result |
+|---|---|
+| Auth | `x-api-key` accepted (200). |
+| Plan | Starter: `meta.delay_minutes = 15` on `/v1/calls`, `X-RateLimit-Limit: 30`. |
+| `/v1/calls` | Matches the documented call shape exactly. Cursor pagination works (opaque base64 cursor). A full 30-day backfill returned **824 calls** in **17 requests** at `limit=50`. |
+| `/v1/stats` | **Differs from the docs:** returns a bare object (`window, calls, measured, win_rate, avg_peak_multiple, median_peak_multiple, best_multiple, measured_at`) with **no `data` / `meta` wrapper**. `measured_at` is the request time, so each request yields a new snapshot. The client now infers the plan from `X-RateLimit-Limit` when no `meta` is present. |
+| `/v1/changes` | 200, empty when nothing changed since the last `updated_at`. |
+| `/v1/rejects` | Not requested (Pro only); skipped locally. |
+| `/v1/smart-wallets` | **404**: still not live, consistent with "coming soon". |
+| Rate-limit headers | `X-RateLimit-Limit`, `X-RateLimit-Remaining`, `X-RateLimit-Reset` present as documented. |
+
+Observed value ranges across 824 calls (30 days): alpha_score 20–120 (median 60); smart_money_count 0–236 (median 5,
+p90 38); bundler_rate 0–99.5 (median 28.7, p90 95); rug_ratio mostly 0 (p90 2); top10_rate 3.6–76.7 (median 24.2);
+peak_multiple 1.0–70.3 (median 1.6); market cap at call $1.3K–$322K (median $31K); tiers 1, 2, 3 and 5.
+Outcome status: 807 measured, 17 measuring. 30-day stats: win_rate 0.525, avg peak 2.64x, best 70.3x.
+Default event thresholds were calibrated on this data (smart-money entry ≥ 20 wallets; bundler-rate risk ≥ 90).
+
+Redacted live sample (one call, public token data, no secrets):
+```json
+{"mint":"J7i3NcNmY43QbtaSJDMGj6eEPpPgcnyUKzX1P6ek9azX","symbol":"opengoat","name":"Open Goat",
+ "called_at":"2026-11-29T13:33:04.314Z","visible_at":"2026-11-29T13:48:04.314Z","tier":3,
+ "market_cap_at_call":70696,"liquidity_at_call":13729.03,"holders_at_call":161,"alpha_score":90,
+ "rug_ratio":0,"bundler_rate":95,"top10_rate":21.69,"smart_money_count":7,
+ "outcome":{"status":"measured","peak_multiple":1.0385,"peak_market_cap":72282.1,
+            "peak_at":"2026-11-29T14:10:23.513Z","current_multiple":null,"measured_at":"2026-11-29T14:10:23.513Z"},
+ "updated_at":"2026-11-29T14:10:23.513Z"}
+meta: {"limit":2,"cursor":"<opaque>","has_more":true,"delay_minutes":15,"generated_at":"…","api_version":"2026-11-01"}
+```

@@ -11,9 +11,9 @@ def types(s):
 
 
 def test_new_call_creates_snapshot_and_events(session):
-    upsert_call(session, call_rec(M1, "AAA", smc=3), endpoint="/v1/calls", backfill=False)
+    upsert_call(session, call_rec(M1, "AAA", smc=25), endpoint="/v1/calls", backfill=False)
     session.commit()
-    assert session.get(Call, M1).smart_money_count == 3
+    assert session.get(Call, M1).smart_money_count == 25
     assert session.scalar(select(func.count()).select_from(CallSnapshot)) == 1
     assert types(session) == ["new_call", "smart_money_entry"]
 

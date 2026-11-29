@@ -31,7 +31,8 @@ DOCS_SAMPLE_MINTS = {
 }
 
 PLAN_BY_DELAY = {10080: "sandbox", 15: "starter", 0: "pro"}
-PAGE_CAP_BY_PLAN = {"sandbox": 25, "starter": 50, "pro": 100}
+PLAN_BY_RATE_LIMIT = {10: "sandbox", 30: "starter", 120: "pro"}
+PAGE_CAP_BY_PLAN ={"sandbox": 25, "starter": 50, "pro": 100}
 
 
 class CoresightError(Exception):
@@ -163,6 +164,10 @@ class CoresightClient:
                 st.rate_reset = float(h["x-ratelimit-reset"])
         except ValueError:
             pass
+        # /v1/stats returns a bare object without meta (verified live 2026-11-29), so fall back to
+        # the documented per-plan rate limit (10 / 30 / 120 per minute) when no delay is known.
+        if st.delay_minutes is None and st.rate_limit in PLAN_BY_RATE_LIMIT:
+            st.plan = PLAN_BY_RATE_LIMIT[st.rate_limit]
         if isinstance(payload, dict) and isinstance(payload.get("meta"), dict):
             meta = payload["meta"]
             if isinstance(meta.get("delay_minutes"), int):

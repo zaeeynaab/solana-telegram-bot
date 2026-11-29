@@ -22,11 +22,11 @@ async def test_dispatch_threshold_dedupe_and_backfill(session, monkeypatch):
     ensure_rules(session)
     rule = session.get(AlertRule, "smart_money_entry")
     rule.enabled = True
-    rule.params = {"min_smart_money": 3}
+    rule.params = {"min_smart_money": 30}
     session.commit()
-    upsert_call(session, call_rec(M1, "AAA", smc=5), endpoint="/v1/changes", backfill=False)
-    upsert_call(session, call_rec(M2, "BBB", smc=2), endpoint="/v1/changes", backfill=False)  # below threshold
-    upsert_call(session, call_rec(M3, "CCC", smc=9), endpoint="/v1/calls", backfill=True)  # historical
+    upsert_call(session, call_rec(M1, "AAA", smc=35), endpoint="/v1/changes", backfill=False)
+    upsert_call(session, call_rec(M2, "BBB", smc=25), endpoint="/v1/changes", backfill=False)  # below threshold
+    upsert_call(session, call_rec(M3, "CCC", smc=90), endpoint="/v1/calls", backfill=True)  # historical
     session.commit()
     tg = respx.post("https://api.telegram.org/bot123:abc/sendMessage").mock(
         return_value=httpx.Response(200, json={"ok": True}))
