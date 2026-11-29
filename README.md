@@ -24,7 +24,12 @@ It is **not** a trading bot. It never asks for, stores or uses seed phrases or p
 | Watchlists | Token and wallet watchlists | your input |
 | Settings | Data mode (live/historical), plan, quota use, rate limit, job status and manual runs, intervals, thresholds, CSV/JSON export, request log | ops tables |
 
-## Quick start
+## Running it
+
+* **24/7 on a cloud server, set up from your phone:** [DEPLOY_FROM_PHONE.md](DEPLOY_FROM_PHONE.md) (one command, with HTTPS and a password)
+* **On your own computer:** [RUN_ON_MY_COMPUTER.md](RUN_ON_MY_COMPUTER.md) (`start.bat` / `start.sh`)
+
+## Quick start (developers)
 
 Requirements: Python 3.11+ and Node 18+.
 

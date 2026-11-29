@@ -130,6 +130,7 @@ if [ ! -f /etc/caddy/.nr_auth ]; then
   unset DASH_PASS
   printf '%s' "$HASH" > /etc/caddy/.nr_auth && chmod 600 /etc/caddy/.nr_auth
 fi
+chmod 600 /etc/caddy/.nr_auth
 HASH="$(cat /etc/caddy/.nr_auth)"
 cat > /etc/caddy/Caddyfile <<EOF
 $HOST {
