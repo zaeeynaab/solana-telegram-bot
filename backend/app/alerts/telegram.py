@@ -36,25 +36,40 @@ ALERT_TYPES: dict[str, dict] = {
                            "description": "Increased call activity in a narrative"},
     "risk_flag": {"event": "risk_flag", "params": {}, "description": "Unusual risk readings on a new call"},
     "new_reject": {"event": "new_reject", "params": {}, "description": "CORESIGHT passed on a token (Pro)"},
-    "new_smart_wallet": {"event": "new_smart_wallet", "params": {"min_total_profit_usd": 0},
-                         "description": "Newly listed CORESIGHT smart wallet"},
+    "new_smart_wallet": {"event": "new_smart_wallet", "params": {"min_total_profit_usd": 50000},
+                         "description": "Newly discovered profitable wallet"},
+    "tracked_wallet_buy": {"event": "tracked_wallet_buy", "params": {"min_quote_amount": 0},
+                           "description": "A wallet you follow bought a token"},
+    "tracked_wallet_sell": {"event": "tracked_wallet_sell", "params": {"min_quote_amount": 0},
+                            "description": "A wallet you follow sold a token"},
+    "wallet_cluster": {"event": "wallet_cluster", "params": {"min_wallets": 3},
+                       "description": "Several profitable wallets bought the same token within a short window"},
 }
 
 # Enabled on a fresh install (owner's choice, 2026-11-29). Others start disabled.
-DEFAULT_ENABLED = {"smart_money_entry", "new_peak", "narrative_momentum", "risk_flag", "new_smart_wallet"}
+DEFAULT_ENABLED = {"smart_money_entry", "new_peak", "narrative_momentum", "risk_flag", "new_smart_wallet",
+                   "tracked_wallet_buy", "tracked_wallet_sell", "wallet_cluster"}
 
-UNSUPPORTED_ALERTS = {
-    "tracked_wallet_buy": "CORESIGHT API has no wallet transaction data.",
-    "tracked_wallet_sell": "CORESIGHT API has no wallet transaction data.",
-    "wallet_cluster": "Cluster detection needs per-wallet entry timestamps, which the API does not provide.",
-}
+UNSUPPORTED_ALERTS: dict[str, str] = {}
+
+# Rule defaults are migrated forward once per version so existing installs pick up new alert types.
+RULES_VERSION = 2
 
 
 def ensure_rules(s: Session) -> None:
+    from ..util import get_setting, set_setting
+
     for t, spec in ALERT_TYPES.items():
         if s.get(AlertRule, t) is None:
             s.add(AlertRule(alert_type=t, enabled=t in DEFAULT_ENABLED, params=dict(spec["params"])))
     s.flush()
+    if (get_setting(s, "alert_rules_version", 1) or 1) < RULES_VERSION:
+        # v2: wallet discovery can find many wallets a day; raise the old $0 default to $50k
+        r = s.get(AlertRule, "new_smart_wallet")
+        if r is not None and float((r.params or {}).get("min_total_profit_usd", 0) or 0) == 0:
+            r.params = {**(r.params or {}), "min_total_profit_usd": 50000}
+        set_setting(s, "alert_rules_version", RULES_VERSION)
+        s.flush()
 
 
 def passes(rule: AlertRule, ev: ActivityEvent) -> bool:
@@ -71,6 +86,10 @@ def passes(rule: AlertRule, ev: ActivityEvent) -> bool:
         return (d.get("peak_multiple") or 0) >= float(p.get("min_multiple", 3.0))
     if t == "new_smart_wallet":
         return (d.get("total_profit_usd") or 0) >= float(p.get("min_total_profit_usd") or 0)
+    if t in ("tracked_wallet_buy", "tracked_wallet_sell"):
+        return (d.get("quote_amount") or 0) >= float(p.get("min_quote_amount") or 0)
+    if t == "wallet_cluster":
+        return (d.get("wallet_count") or 0) >= int(p.get("min_wallets") or 0)
     return True
 
 
@@ -87,7 +106,14 @@ def format_message(s: Session, ev: ActivityEvent) -> str:
             lines.append(f"Narrative: {html.escape(nar.name)}")
     for w in ev.wallets[:5]:
         lines.append(f"Wallet: <code>{w}</code>")
-    lines.append(f"Time: {ev.occurred_at:%Y-%m-%d %H:%M} UTC · Source: CORESIGHT")
+    sig = (ev.details or {}).get("signature")
+    if sig:
+        lines.append(f'<a href="https://solscan.io/tx/{html.escape(str(sig))}">View transaction</a>')
+    src = {"tracked_wallet_buy": "Helius", "tracked_wallet_sell": "Helius",
+           "wallet_cluster": "Solana Tracker + Helius"}.get(ev.event_type)
+    if ev.event_type == "new_smart_wallet" and (ev.details or {}).get("source") == "solanatracker":
+        src = "Solana Tracker"
+    lines.append(f"Time: {ev.occurred_at:%Y-%m-%d %H:%M} UTC · Source: {src or 'CORESIGHT'}")
     return "\n".join(lines)
 
 

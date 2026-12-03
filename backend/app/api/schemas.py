@@ -78,3 +78,4 @@ class AlertRuleUpdate(BaseModel):
 class SettingsUpdate(BaseModel):
     intervals: dict[str, int] | None = None
     event_thresholds: dict[str, float] | None = None
+    wallet_discovery: dict[str, float] | None = None

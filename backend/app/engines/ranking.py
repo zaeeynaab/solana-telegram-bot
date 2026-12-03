@@ -72,3 +72,65 @@ SORTS = {
     "recent": lambda r: r["first_collected_at"] or datetime.min,
     "avg_profit": lambda r: (r["avg_realized_profit_per_call"] is not None, r["avg_realized_profit_per_call"] or 0),
 }
+
+
+# ------------------------------------------------------------------ Solana Tracker wallet profiles
+PROFILE_FORMULA = (
+    "score (0-100) = profit 35 + win rate 25 + sample size 15 + ROI 15 + recency 10. "
+    "profit = 35 x log10(1+realized USD) / log10(1+max realized among ranked wallets); "
+    "win rate = 25 x win%/100 (closed positions; 0 until the full PnL summary is fetched); "
+    "sample = 15 x min(closed positions or tokens traded, 50)/50; "
+    "ROI = 15 x min(max(realized/invested, 0), 1); "
+    "recency = 10 if last trade <= 7 days ago, falling to 0 at 60 days (5 if unknown). "
+    "Minimum data: realized PnL known and >= 10 tokens traded. Unrealized PnL is never scored."
+)
+PROFILE_MIN_TOKENS = 10
+
+
+def score_profiles(profiles: list, now: datetime | None = None) -> list[dict]:
+    now = now or utcnow()
+    eligible = [p for p in profiles if p.realized_pnl is not None and (p.tokens_traded or 0) >= PROFILE_MIN_TOKENS]
+    max_r = max((max(p.realized_pnl, 0) for p in eligible), default=0)
+    out = []
+    for p in profiles:
+        row = {
+            "wallet": p.address, "source": p.source, "label": p.name, "identity_type": p.identity_type, "tags": p.tags or [],
+            "realized_pnl": p.realized_pnl, "unrealized_pnl": p.unrealized_pnl, "total_pnl": p.total_pnl,
+            "invested": p.invested, "roi": p.roi, "win_rate": p.win_rate, "closed_positions": p.closed_positions,
+            "winning_positions": p.winning_positions, "losing_positions": p.losing_positions,
+            "tokens_traded": p.tokens_traded, "total_trades": p.total_trades, "avg_hold_secs": p.avg_hold_secs,
+            "last_trade_at": p.last_trade_at, "first_collected_at": p.first_discovered_at,
+            "last_checked_at": p.last_checked_at, "detail_level": p.detail_level, "discovered_via_mint": p.discovered_via_mint,
+            "ranked": p in eligible,
+        }
+        if p not in eligible:
+            row.update(score=None, factors=None,
+                       not_ranked_reason=f"Needs realized PnL and at least {PROFILE_MIN_TOKENS} tokens traded.")
+            out.append(row)
+            continue
+        profit = 35 * math.log10(1 + max(p.realized_pnl, 0)) / math.log10(1 + max_r) if max_r > 0 else 0
+        win = 25 * (p.win_rate or 0) / 100
+        sample = 15 * min(p.closed_positions or p.tokens_traded or 0, 50) / 50
+        roi = 15 * min(max((p.realized_pnl / p.invested) if p.invested else 0, 0), 1)
+        if p.last_trade_at is None:
+            recency = 5.0
+        else:
+            age = (now - p.last_trade_at).total_seconds() / 86400
+            recency = 10.0 if age <= 7 else max(0.0, 10 * (60 - age) / 53)
+        factors = {"profit": round(profit, 2), "win_rate": round(win, 2), "sample": round(sample, 2),
+                   "roi": round(roi, 2), "recency": round(recency, 2)}
+        row.update(score=round(sum(factors.values()), 2), factors=factors,
+                   not_ranked_reason=None if p.win_rate is not None else "Win rate pending (full PnL summary not fetched yet).")
+        out.append(row)
+    return out
+
+
+PROFILE_SORTS = {
+    "score": lambda r: (r["score"] is not None, r["score"] or 0),
+    "realized_pnl": lambda r: (r["realized_pnl"] is not None, r["realized_pnl"] or 0),
+    "win_rate": lambda r: (r["win_rate"] is not None, r["win_rate"] or 0),
+    "roi": lambda r: (r["roi"] is not None, r["roi"] or 0),
+    "activity": lambda r: r["total_trades"] or 0,
+    "recent": lambda r: r["first_collected_at"] or datetime.min,
+    "recent_activity": lambda r: r["last_trade_at"] or datetime.min,
+}

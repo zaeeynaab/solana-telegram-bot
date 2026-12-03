@@ -77,11 +77,13 @@ def test_feed_filters(api):
 
 def test_alert_rules_update_and_validation(api):
     rules = api.get("/api/alerts/rules").json()
-    assert {u["alert_type"] for u in rules["unsupported"]} == {"tracked_wallet_buy", "tracked_wallet_sell", "wallet_cluster"}
+    assert rules["unsupported"] == []
+    assert {"tracked_wallet_buy", "tracked_wallet_sell", "wallet_cluster"} <= {r["alert_type"] for r in rules["rules"]}
     r = api.put("/api/alerts/rules/new_peak", json={"enabled": True, "params": {"min_multiple": 3}})
     assert r.json()["enabled"] is True and r.json()["params"]["min_multiple"] == 3
     assert api.put("/api/alerts/rules/new_peak", json={"params": {"bogus": 1}}).status_code == 422
-    assert api.put("/api/alerts/rules/wallet_cluster", json={"enabled": True}).status_code == 404
+    assert api.put("/api/alerts/rules/wallet_cluster", json={"enabled": True}).status_code == 200
+    assert api.put("/api/alerts/rules/nonexistent", json={"enabled": True}).status_code == 404
     assert api.post("/api/alerts/test").status_code == 400  # telegram not configured
 
 

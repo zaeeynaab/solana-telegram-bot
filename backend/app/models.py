@@ -325,3 +325,132 @@ class SystemSetting(Base):
     key: Mapped[str] = mapped_column(String(128), primary_key=True)
     value: Mapped[dict | list | str | int | float | bool | None] = mapped_column(JSON)
     updated_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow, onupdate=utcnow)
+
+
+# ---------------------------------------------------------------- wallet intelligence (Solana Tracker + Helius)
+# New tables only (no changes to existing ones), so create_all upgrades existing databases in place.
+class WalletProfile(Base):
+    """Wallet-level PnL from Solana Tracker PnL V2 (current state)."""
+
+    __tablename__ = "wallet_profiles"
+    address: Mapped[str] = mapped_column(String(64), primary_key=True)
+    source: Mapped[str] = mapped_column(String(32), default="solanatracker")
+    name: Mapped[str | None] = mapped_column(String(128))
+    identity_type: Mapped[str | None] = mapped_column(String(64))
+    tags: Mapped[list] = mapped_column(JSON, default=list)
+    realized_pnl: Mapped[float | None] = mapped_column(Float)
+    unrealized_pnl: Mapped[float | None] = mapped_column(Float)
+    total_pnl: Mapped[float | None] = mapped_column(Float)
+    invested: Mapped[float | None] = mapped_column(Float)
+    roi: Mapped[float | None] = mapped_column(Float)
+    win_rate: Mapped[float | None] = mapped_column(Float)  # percent 0-100, closed positions
+    closed_positions: Mapped[int | None] = mapped_column(Integer)
+    winning_positions: Mapped[int | None] = mapped_column(Integer)
+    losing_positions: Mapped[int | None] = mapped_column(Integer)
+    tokens_traded: Mapped[int | None] = mapped_column(Integer)
+    total_trades: Mapped[int | None] = mapped_column(Integer)
+    avg_hold_secs: Mapped[int | None] = mapped_column(Integer)
+    first_trade_at: Mapped[datetime | None] = mapped_column(DateTime)
+    last_trade_at: Mapped[datetime | None] = mapped_column(DateTime)
+    detail_level: Mapped[str] = mapped_column(String(16), default="token_traders")  # token_traders | summary
+    discovered_via_mint: Mapped[str | None] = mapped_column(String(64))
+    first_discovered_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow, index=True)
+    last_checked_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+    raw: Mapped[dict] = mapped_column(JSON, default=dict)
+
+
+class WalletProfileSnapshot(Base):
+    __tablename__ = "wallet_profile_snapshots"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    address: Mapped[str] = mapped_column(String(64), index=True)
+    detail_level: Mapped[str] = mapped_column(String(16))
+    realized_pnl: Mapped[float | None] = mapped_column(Float)
+    unrealized_pnl: Mapped[float | None] = mapped_column(Float)
+    total_pnl: Mapped[float | None] = mapped_column(Float)
+    win_rate: Mapped[float | None] = mapped_column(Float)
+    tokens_traded: Mapped[int | None] = mapped_column(Integer)
+    total_trades: Mapped[int | None] = mapped_column(Integer)
+    collected_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow, index=True)
+    raw: Mapped[dict] = mapped_column(JSON, default=dict)
+
+
+class WalletTokenEntry(Base):
+    """A wallet's position in one token (entry timing + token PnL), from Solana Tracker token traders."""
+
+    __tablename__ = "wallet_token_entries"
+    __table_args__ = (UniqueConstraint("address", "mint", name="uq_wallet_token_entry"),)
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    address: Mapped[str] = mapped_column(String(64), index=True)
+    mint: Mapped[str] = mapped_column(String(64), index=True)
+    first_buy_at: Mapped[datetime | None] = mapped_column(DateTime, index=True)
+    last_buy_at: Mapped[datetime | None] = mapped_column(DateTime)
+    first_sell_at: Mapped[datetime | None] = mapped_column(DateTime)
+    last_trade_at: Mapped[datetime | None] = mapped_column(DateTime)
+    buy_usd: Mapped[float | None] = mapped_column(Float)
+    sell_usd: Mapped[float | None] = mapped_column(Float)
+    token_realized: Mapped[float | None] = mapped_column(Float)
+    token_unrealized: Mapped[float | None] = mapped_column(Float)
+    token_total: Mapped[float | None] = mapped_column(Float)
+    roi: Mapped[float | None] = mapped_column(Float)
+    buys: Mapped[int | None] = mapped_column(Integer)
+    sells: Mapped[int | None] = mapped_column(Integer)
+    holding: Mapped[bool | None] = mapped_column(Boolean)
+    collected_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+
+
+class WalletTrade(Base):
+    """A buy or sell by a followed wallet, decoded from Helius parsed transaction history."""
+
+    __tablename__ = "wallet_trades"
+    __table_args__ = (UniqueConstraint("signature", "address", "mint", name="uq_wallet_trade"),)
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    address: Mapped[str] = mapped_column(String(64), index=True)
+    signature: Mapped[str] = mapped_column(String(128))
+    mint: Mapped[str] = mapped_column(String(64), index=True)
+    side: Mapped[str] = mapped_column(String(8))  # buy | sell
+    token_amount: Mapped[float | None] = mapped_column(Float)
+    quote_mint: Mapped[str | None] = mapped_column(String(64))
+    quote_symbol: Mapped[str | None] = mapped_column(String(16))
+    quote_amount: Mapped[float | None] = mapped_column(Float)
+    protocol: Mapped[str | None] = mapped_column(String(64))
+    block_time: Mapped[datetime] = mapped_column(DateTime, index=True)
+    collected_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+    source: Mapped[str] = mapped_column(String(32), default="helius")
+
+
+class WalletPollState(Base):
+    __tablename__ = "wallet_poll_state"
+    address: Mapped[str] = mapped_column(String(64), primary_key=True)
+    last_block_time: Mapped[int | None] = mapped_column(Integer)  # unix seconds of newest processed tx
+    last_polled_at: Mapped[datetime | None] = mapped_column(DateTime, index=True)
+    baseline_done: Mapped[bool] = mapped_column(Boolean, default=False)
+    last_error: Mapped[str | None] = mapped_column(Text)
+
+
+class WalletCluster(Base):
+    """A synchronized-entry signal: several profitable wallets entered one token within a window."""
+
+    __tablename__ = "wallet_clusters"
+    __table_args__ = (UniqueConstraint("mint", "window_minutes", "wallets_key", name="uq_wallet_cluster"),)
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    mint: Mapped[str] = mapped_column(String(64), index=True)
+    window_minutes: Mapped[int] = mapped_column(Integer)
+    wallets_key: Mapped[str] = mapped_column(String(64))  # sha1 of sorted wallet list
+    wallet_count: Mapped[int] = mapped_column(Integer)
+    first_entry_at: Mapped[datetime] = mapped_column(DateTime)
+    last_entry_at: Mapped[datetime] = mapped_column(DateTime)
+    label: Mapped[str] = mapped_column(String(64))
+    explanation: Mapped[str] = mapped_column(Text)
+    detected_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow, index=True)
+
+
+class ClusterParticipant(Base):
+    __tablename__ = "cluster_participants"
+    __table_args__ = (UniqueConstraint("cluster_id", "address", name="uq_cluster_participant"),)
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    cluster_id: Mapped[int] = mapped_column(ForeignKey("wallet_clusters.id", ondelete="CASCADE"), index=True)
+    address: Mapped[str] = mapped_column(String(64), index=True)
+    entry_at: Mapped[datetime] = mapped_column(DateTime)
+    entry_source: Mapped[str] = mapped_column(String(32))  # solanatracker | helius
+    realized_pnl: Mapped[float | None] = mapped_column(Float)
+    win_rate: Mapped[float | None] = mapped_column(Float)

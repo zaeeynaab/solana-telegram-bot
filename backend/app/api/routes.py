@@ -19,7 +19,8 @@ from ..collectors.jobs import JOBS
 from ..db import get_session
 from ..engines.events import EVENT_TYPES
 from ..engines.narratives import narrative_stats, narratives_for_mint, suggestions
-from ..engines.ranking import SORTS, score_wallets
+from ..config import get_settings
+from ..engines.ranking import PROFILE_FORMULA, PROFILE_SORTS, SORTS, score_profiles, score_wallets
 from ..models import (
     ActivityEvent,
     AlertHistory,
@@ -37,8 +38,14 @@ from ..models import (
     StatsSnapshot,
     Token,
     TrackedWallet,
+    ClusterParticipant,
+    WalletCluster,
     WalletLabel,
     WalletNote,
+    WalletProfile,
+    WalletProfileSnapshot,
+    WalletTokenEntry,
+    WalletTrade,
     Watchlist,
     WatchlistItem,
     utcnow,
@@ -50,8 +57,8 @@ router = APIRouter(prefix="/api")
 S = Depends(get_session)
 
 WALLET_DATA_NOTICE = (
-    "The CORESIGHT API provides no wallet transactions, holdings or PnL. Wallet activity for "
-    "manually tracked wallets cannot be shown until a wallet data source is added."
+    "Wallet buys and sells need a Helius API key (HELIUS_API_KEY), and wallet PnL needs a Solana Tracker "
+    "API key (SOLANATRACKER_API_KEY). Neither is configured on this server yet."
 )
 
 
@@ -110,7 +117,7 @@ def health():
 def status(s: Session = S):
     client = services.get_client()
     last_jobs = {}
-    for name in JOBS:
+    for name in services.ALL_JOBS:
         j = s.scalar(select(CollectionJob).where(CollectionJob.job_name == name).order_by(CollectionJob.id.desc()).limit(1))
         if j:
             last_jobs[name] = {"status": j.status, "started_at": iso(j.started_at), "finished_at": iso(j.finished_at),
@@ -124,11 +131,13 @@ def status(s: Session = S):
             "api_version": get_setting(s, "coresight_api_version"),
             "rate_limit": client.state.rate_limit,
             "rate_remaining": client.state.rate_remaining,
-            "requests_this_month": s.scalar(select(func.count(ApiRequestLog.id)).where(ApiRequestLog.created_at >= month_start)),
+            "requests_this_month": s.scalar(select(func.count(ApiRequestLog.id)).where(
+                ApiRequestLog.created_at >= month_start, ApiRequestLog.path.like("/v1/%"))),
             "smart_wallets": get_setting(s, "smart_wallets_status"),
             "backfill_completed_at": get_setting(s, "calls_backfill_completed_at"),
         },
         "telegram_configured": telegram_configured(),
+        "providers": services.providers_status(),
         "jobs": last_jobs,
         "intervals_minutes": services.intervals(),
         "scheduler_running": services.scheduler is not None,
@@ -150,7 +159,8 @@ def overview(s: Session = S):
     return {
         "counts": {
             "tracked_wallets": s.scalar(select(func.count()).select_from(TrackedWallet)),
-            "smart_wallets": s.scalar(select(func.count()).select_from(SmartWallet)),
+            "smart_wallets": s.scalar(select(func.count()).select_from(SmartWallet))
+            + s.scalar(select(func.count()).select_from(WalletProfile)),
             "tokens": s.scalar(select(func.count()).select_from(Token)),
             "calls": s.scalar(select(func.count()).select_from(Call)),
             "calls_24h": s.scalar(select(func.count()).select_from(Call).where(Call.called_at >= d24)),
@@ -385,12 +395,43 @@ def token_detail(mint: str, s: Session = S):
         "rejects": [{"id": r.id, "reason": r.reason, "rejected_at": iso(r.rejected_at)} for r in rejects],
         "smart_wallets": [{"wallet": w.wallet, "label": w.label, "profit_usd": swc.profit_usd,
                            "tracked": w.wallet in tracked} for swc, w in sw],
+        "profitable_wallets": _token_wallets(s, mint),
+        "wallet_trades": [{"wallet": tr.address, "side": tr.side, "token_amount": tr.token_amount,
+                           "quote_amount": tr.quote_amount, "quote_symbol": tr.quote_symbol,
+                           "block_time": iso(tr.block_time), "signature": tr.signature}
+                          for tr in s.scalars(select(WalletTrade).where(WalletTrade.mint == mint)
+                                              .order_by(WalletTrade.block_time.desc()).limit(100))],
+        "wallet_clusters": [_cluster_dict(s, c) for c in s.scalars(
+            select(WalletCluster).where(WalletCluster.mint == mint).order_by(WalletCluster.detected_at.desc()))],
         "unavailable": {
             "live_price": "CORESIGHT does not sell live prices.",
-            "buys_sells": "No per-wallet buy/sell transactions in the CORESIGHT API.",
             "holders": "Only holders_at_call (a count) is provided.",
         },
     }
+
+
+def _token_wallets(s: Session, mint: str) -> list[dict]:
+    rows = s.execute(select(WalletTokenEntry, WalletProfile).join(WalletProfile, WalletProfile.address == WalletTokenEntry.address)
+                     .where(WalletTokenEntry.mint == mint).order_by(WalletTokenEntry.first_buy_at)).all()
+    tracked = {w.address for w in s.scalars(select(TrackedWallet))}
+    return [{"wallet": e.address, "label": p.name, "realized_pnl": p.realized_pnl, "win_rate": p.win_rate,
+             "first_buy_at": iso(e.first_buy_at), "buy_usd": e.buy_usd, "token_total": e.token_total,
+             "roi": e.roi, "holding": e.holding, "tracked": e.address in tracked} for e, p in rows]
+
+
+def _cluster_dict(s: Session, c) -> dict:
+    parts = s.scalars(select(ClusterParticipant).where(ClusterParticipant.cluster_id == c.id)
+                      .order_by(ClusterParticipant.entry_at)).all()
+    tok = s.get(Token, c.mint)
+    return {"id": c.id, "mint": c.mint, "symbol": tok.symbol if tok else None, "label": c.label,
+            "window_minutes": c.window_minutes, "wallet_count": c.wallet_count,
+            "first_entry_at": iso(c.first_entry_at), "last_entry_at": iso(c.last_entry_at),
+            "time_difference_minutes": round((c.last_entry_at - c.first_entry_at).total_seconds() / 60, 1),
+            "detected_at": iso(c.detected_at), "explanation": c.explanation,
+            "narratives": narratives_for_mint(s, c.mint),
+            "call": call_dict(s.get(Call, c.mint)),
+            "participants": [{"wallet": p.address, "entry_at": iso(p.entry_at), "source": p.entry_source,
+                              "realized_pnl": p.realized_pnl, "win_rate": p.win_rate} for p in parts]}
 
 
 @router.get("/rejects")
@@ -403,26 +444,78 @@ def list_rejects(limit: int = Query(100, le=500), s: Session = S):
 
 # ------------------------------------------------------------------ smart money
 @router.get("/smart-wallets")
-def list_smart_wallets(sort: str = "score", s: Session = S):
+def list_smart_wallets(sort: str = "score", limit: int = Query(200, le=1000), s: Session = S):
+    tracked = {w.address for w in s.scalars(select(TrackedWallet))}
+    prows = score_profiles(list(s.scalars(select(WalletProfile))))
+    prows.sort(key=PROFILE_SORTS.get(sort, PROFILE_SORTS["score"]), reverse=True)
+    for r in prows:
+        r["tracked"] = r["wallet"] in tracked
+        for k in ("last_trade_at", "first_collected_at", "last_checked_at"):
+            r[k] = iso(r[k])
+    return {"status": get_setting(s, "smart_wallets_status"), "providers": services.providers_status(),
+            "sorts": list(PROFILE_SORTS), "formula": PROFILE_FORMULA, "items": prows[:limit],
+            "total": len(prows), "coresight": _coresight_smart_wallets(s, sort, tracked),
+            "unavailable": [] if prows else ["Configure SOLANATRACKER_API_KEY to discover wallets"]}
+
+
+def _coresight_smart_wallets(s: Session, sort: str, tracked: set) -> list[dict]:
     wallets = s.scalars(select(SmartWallet)).all()
     calls: dict[str, list] = {}
     for c in s.scalars(select(SmartWalletCall)):
         calls.setdefault(c.wallet, []).append(c)
     rows = score_wallets(wallets, calls)
-    rows.sort(key=SORTS.get(sort, SORTS["score"]), reverse=True)
-    tracked = {w.address for w in s.scalars(select(TrackedWallet))}
+    rows.sort(key=SORTS.get(sort if sort in SORTS else "score"), reverse=True)
     for r in rows:
         r["tracked"] = r["wallet"] in tracked
         r["first_collected_at"] = iso(r["first_collected_at"])
         r["last_checked_at"] = iso(r["last_checked_at"])
-    return {"status": get_setting(s, "smart_wallets_status"), "sorts": list(SORTS), "items": rows,
-            "unavailable": ["win rate", "unrealized PnL", "trade counts", "holding duration", "transactions"]}
+    return rows
+
+
+def _wallet_intel(s: Session, address: str) -> dict:
+    """Profile, token entries, recent trades and clusters for one wallet (all from stored data)."""
+    prof = s.get(WalletProfile, address)
+    entries = s.execute(select(WalletTokenEntry, Token).outerjoin(Token, Token.mint == WalletTokenEntry.mint)
+                        .where(WalletTokenEntry.address == address).order_by(WalletTokenEntry.first_buy_at.desc())).all()
+    trades = s.execute(select(WalletTrade, Token).outerjoin(Token, Token.mint == WalletTrade.mint)
+                       .where(WalletTrade.address == address).order_by(WalletTrade.block_time.desc()).limit(100)).all()
+    cl = s.execute(select(WalletCluster, ClusterParticipant).join(ClusterParticipant, ClusterParticipant.cluster_id == WalletCluster.id)
+                   .where(ClusterParticipant.address == address).order_by(WalletCluster.detected_at.desc()).limit(50)).all()
+    scored = score_profiles(list(s.scalars(select(WalletProfile))))
+    mine = next((r for r in scored if r["wallet"] == address), None)
+    if mine:
+        for k in ("last_trade_at", "first_collected_at", "last_checked_at"):
+            mine[k] = iso(mine[k])
+    snaps = s.scalars(select(WalletProfileSnapshot).where(WalletProfileSnapshot.address == address)
+                      .order_by(WalletProfileSnapshot.collected_at)).all()
+    return {
+        "profile": mine,
+        "profile_history": [{"collected_at": iso(x.collected_at), "realized_pnl": x.realized_pnl, "win_rate": x.win_rate,
+                             "total_pnl": x.total_pnl, "tokens_traded": x.tokens_traded} for x in snaps],
+        "token_entries": [{"mint": e.mint, "symbol": t.symbol if t else None, "first_buy_at": iso(e.first_buy_at),
+                           "last_trade_at": iso(e.last_trade_at), "buy_usd": e.buy_usd, "sell_usd": e.sell_usd,
+                           "token_realized": e.token_realized, "token_unrealized": e.token_unrealized,
+                           "token_total": e.token_total, "roi": e.roi, "holding": e.holding,
+                           "called_by_coresight": s.get(Call, e.mint) is not None} for e, t in entries],
+        "trades": [{"signature": tr.signature, "mint": tr.mint, "symbol": t.symbol if t else None, "side": tr.side,
+                    "token_amount": tr.token_amount, "quote_amount": tr.quote_amount, "quote_symbol": tr.quote_symbol,
+                    "protocol": tr.protocol, "block_time": iso(tr.block_time)} for tr, t in trades],
+        "clusters": [{"id": c.id, "mint": c.mint, "label": c.label, "window_minutes": c.window_minutes,
+                      "wallet_count": c.wallet_count, "entry_at": iso(p.entry_at), "detected_at": iso(c.detected_at)}
+                     for c, p in cl],
+        "narratives": sorted({n["name"] for e, _ in entries for n in narratives_for_mint(s, e.mint)}
+                             | {n["name"] for tr, _ in trades for n in narratives_for_mint(s, tr.mint)}),
+    }
 
 
 @router.get("/smart-wallets/{address}")
 def smart_wallet_detail(address: str, s: Session = S):
     _addr_or_400(address)
     w = s.get(SmartWallet, address)
+    if not w and s.get(WalletProfile, address):
+        intel = _wallet_intel(s, address)
+        return {**intel["profile"], **intel, "calls": [], "history": intel["profile_history"],
+                "tracked": s.get(TrackedWallet, address) is not None}
     if not w:
         raise HTTPException(404, "wallet not in CORESIGHT smart-wallet data")
     calls = s.scalars(select(SmartWalletCall).where(SmartWalletCall.wallet == address)).all()
@@ -440,21 +533,45 @@ def smart_wallet_detail(address: str, s: Session = S):
 
 # ------------------------------------------------------------------ clusters
 CLUSTER_UNSUPPORTED = [
-    {"signal": "Synchronized token entries", "reason": "Needs per-wallet buy timestamps; the CORESIGHT API provides none."},
-    {"signal": "Similar entry and exit patterns", "reason": "Needs per-wallet trade history; not in the CORESIGHT API."},
-    {"signal": "Configurable detection windows (5m–24h)", "reason": "Windows apply to entry timestamps, which are unavailable."},
+    {"signal": "Similar exit patterns", "reason": "Exit timing is stored per wallet but not yet compared across wallets."},
 ]
 
 
 @router.get("/clusters")
-def clusters(min_shared: int = Query(2, ge=2, le=20), min_smart_money: int = Query(3, ge=1, le=100), s: Session = S):
-    from ..engines.clusters import co_trading
+def clusters(min_shared: int = Query(2, ge=2, le=20), min_smart_money: int = Query(3, ge=1, le=100),
+             window: int = Query(30), min_wallets: int = Query(3, ge=2, le=50), s: Session = S):
+    from ..engines.clusters import WINDOWS, co_trading, detect_synchronized
+
+    if window not in WINDOWS:
+        raise HTTPException(422, f"window must be one of {WINDOWS} minutes")
+    # recompute for the chosen window from stored entries (no API calls), newest tokens first
+    mints = list(dict.fromkeys(
+        [m for m in s.scalars(select(WalletTokenEntry.mint).order_by(WalletTokenEntry.collected_at.desc()).limit(2000))]
+        + [m for m in s.scalars(select(WalletTrade.mint).order_by(WalletTrade.block_time.desc()).limit(2000))]))[:300]
+    synced = []
+    for m in mints:
+        r = detect_synchronized(s, m, window, min_wallets, persist=False)
+        if r:
+            tok = s.get(Token, m)
+            synced.append({"mint": m, "symbol": tok.symbol if tok else r["symbol"], "label": r["label"],
+                           "window_minutes": window, "wallet_count": len(r["participants"]),
+                           "first_entry_at": iso(r["first_entry_at"]), "last_entry_at": iso(r["last_entry_at"]),
+                           "time_difference_minutes": r["span_minutes"], "explanation": r["explanation"],
+                           "narratives": narratives_for_mint(s, m), "call": call_dict(s.get(Call, m)),
+                           "participants": [{"wallet": p["address"], "entry_at": iso(p["entry_at"]), "source": p["source"],
+                                             "realized_pnl": p.get("realized_pnl"), "win_rate": p.get("win_rate"),
+                                             "token_pnl": p.get("token_pnl")} for p in r["participants"]]})
+    synced.sort(key=lambda c: c["last_entry_at"] or "", reverse=True)
 
     concentrated = s.execute(
         select(Token, Call).join(Call, Call.mint == Token.mint)
         .where(Call.smart_money_count >= min_smart_money).order_by(Call.called_at.desc()).limit(50)
     ).all()
     return {
+        "windows": WINDOWS,
+        "synchronized": synced,
+        "detected": [_cluster_dict(s, c) for c in s.scalars(select(WalletCluster).order_by(WalletCluster.detected_at.desc()).limit(50))],
+        "wallet_data_available": bool(get_settings().solanatracker_api_key or get_settings().helius_api_key),
         "co_trading": co_trading(s, min_shared=min_shared),
         "smart_money_concentration": [
             {**token_row(t, c),
@@ -474,7 +591,10 @@ def _wallet_dict(s: Session, w: TrackedWallet) -> dict:
             "notes": [{"id": n.id, "body": n.body, "created_at": iso(n.created_at)} for n in w.notes],
             "smart_wallet": None if not sw else {"label": sw.label, "total_profit_usd": sw.total_profit_usd,
                                                  "calls_traded": sw.calls_traded, "score": sw.score},
-            "activity_available": False, "activity_notice": WALLET_DATA_NOTICE}
+            "activity_available": bool(get_settings().helius_api_key),
+            "activity_notice": WALLET_DATA_NOTICE if not get_settings().helius_api_key else
+            "Buys and sells are read from Helius in rotation; new trades appear within a few minutes.",
+            "pnl_available": bool(get_settings().solanatracker_api_key)}
 
 
 @router.get("/wallets")
@@ -509,7 +629,7 @@ def _wallet_or_404(s: Session, address: str) -> TrackedWallet:
 
 @router.get("/wallets/{address}")
 def get_wallet(address: str, s: Session = S):
-    return _wallet_dict(s, _wallet_or_404(s, address))
+    return {**_wallet_dict(s, _wallet_or_404(s, address)), **_wallet_intel(s, address)}
 
 
 @router.patch("/wallets/{address}")
@@ -710,8 +830,8 @@ def jobs(limit: int = Query(50, le=500), s: Session = S):
 
 @router.post("/jobs/{name}/run")
 async def run_job_now(name: str):
-    if name not in JOBS:
-        raise HTTPException(404, f"unknown job; one of {sorted(JOBS)}")
+    if name not in services.ALL_JOBS:
+        raise HTTPException(404, f"unknown job; one of {sorted(services.ALL_JOBS)}")
     return await services.run_named(name)
 
 
@@ -734,8 +854,10 @@ def request_log(limit: int = Query(100, le=1000), s: Session = S):
 def get_settings_api(s: Session = S):
     from ..collectors.ingest import thresholds
 
+    from ..collectors.wallets import discovery_settings
+
     return {"intervals_minutes": services.intervals(), "min_intervals_minutes": services.MIN_INTERVALS,
-            "event_thresholds": thresholds(s)}
+            "event_thresholds": thresholds(s), "wallet_discovery": discovery_settings(s)}
 
 
 @router.put("/settings")
@@ -750,6 +872,18 @@ def put_settings_api(body: schemas.SettingsUpdate, s: Session = S):
             if v < services.MIN_INTERVALS[k]:
                 raise HTTPException(422, f"{k} interval must be >= {services.MIN_INTERVALS[k]} minutes")
         set_setting(s, "intervals", {**(get_setting(s, "intervals", {}) or {}), **body.intervals})
+    if body.wallet_discovery is not None:
+        from ..collectors.wallets import DISCOVERY_DEFAULTS, discovery_settings
+        from ..engines.clusters import WINDOWS
+
+        bad = set(body.wallet_discovery) - set(DISCOVERY_DEFAULTS)
+        if bad:
+            raise HTTPException(422, f"unknown discovery settings: {sorted(bad)}")
+        if "cluster_window_minutes" in body.wallet_discovery and int(body.wallet_discovery["cluster_window_minutes"]) not in WINDOWS:
+            raise HTTPException(422, f"cluster_window_minutes must be one of {WINDOWS}")
+        if "tokens_per_run" in body.wallet_discovery and not 1 <= body.wallet_discovery["tokens_per_run"] <= 10:
+            raise HTTPException(422, "tokens_per_run must be 1-10")
+        set_setting(s, "wallet_discovery", {**discovery_settings(s), **body.wallet_discovery})
     if body.event_thresholds is not None:
         bad = set(body.event_thresholds) - set(DEFAULT_THRESHOLDS)
         if bad:
@@ -794,10 +928,29 @@ def _export_rows(s: Session, dataset: str) -> list[dict]:
                 for n, nt in s.execute(select(Narrative, NarrativeToken).join(NarrativeToken, NarrativeToken.narrative_id == Narrative.id))]
     if dataset == "alerts":
         return alert_history(limit=500, s=s)
+    if dataset == "wallet_profiles":
+        rows = score_profiles(list(s.scalars(select(WalletProfile))))
+        return [{**{k: v for k, v in r.items() if k not in ("factors", "tags")}, "tags": ",".join(r["tags"] or []),
+                 "factors": json.dumps(r["factors"])} for r in rows]
+    if dataset == "wallet_trades":
+        return [{"wallet": t.address, "signature": t.signature, "mint": t.mint, "side": t.side,
+                 "token_amount": t.token_amount, "quote_amount": t.quote_amount, "quote_symbol": t.quote_symbol,
+                 "protocol": t.protocol, "block_time": iso(t.block_time), "source": t.source}
+                for t in s.scalars(select(WalletTrade).order_by(WalletTrade.block_time))]
+    if dataset == "wallet_token_entries":
+        return [{"wallet": e.address, "mint": e.mint, "first_buy_at": iso(e.first_buy_at), "last_trade_at": iso(e.last_trade_at),
+                 "buy_usd": e.buy_usd, "sell_usd": e.sell_usd, "token_realized": e.token_realized,
+                 "token_unrealized": e.token_unrealized, "roi": e.roi, "collected_at": iso(e.collected_at)}
+                for e in s.scalars(select(WalletTokenEntry))]
+    if dataset == "wallet_clusters":
+        return [{**{k: v for k, v in _cluster_dict(s, c).items() if k not in ("participants", "call", "narratives")},
+                 "participants": ",".join(p["wallet"] for p in _cluster_dict(s, c)["participants"])}
+                for c in s.scalars(select(WalletCluster).order_by(WalletCluster.detected_at))]
     raise HTTPException(404, "unknown dataset")
 
 
-EXPORT_DATASETS = ["calls", "call_snapshots", "rejects", "stats", "smart_wallets", "events", "narratives", "alerts"]
+EXPORT_DATASETS = ["calls", "call_snapshots", "rejects", "stats", "smart_wallets", "events", "narratives", "alerts",
+                   "wallet_profiles", "wallet_trades", "wallet_token_entries", "wallet_clusters"]
 
 
 @router.get("/export/{dataset}.{fmt}")

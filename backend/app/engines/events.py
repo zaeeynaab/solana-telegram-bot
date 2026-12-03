@@ -17,8 +17,11 @@ EVENT_TYPES = {
     "outcome_measured": "A call's outcome was measured for the first time",
     "risk_flag": "A call had elevated risk readings (rug ratio, bundler rate or top-10 concentration)",
     "new_reject": "CORESIGHT passed on a token (Pro plan only)",
-    "new_smart_wallet": "CORESIGHT added a wallet to its smart-wallet list",
+    "new_smart_wallet": "A new profitable wallet was discovered (CORESIGHT smart wallets or Solana Tracker)",
     "narrative_momentum": "Call activity in a narrative increased versus the previous period",
+    "tracked_wallet_buy": "A wallet you follow bought a token (Helius)",
+    "tracked_wallet_sell": "A wallet you follow sold a token (Helius)",
+    "wallet_cluster": "Several profitable wallets entered the same token within a short window",
 }
 
 

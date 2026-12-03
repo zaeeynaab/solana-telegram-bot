@@ -9,6 +9,7 @@ from apscheduler.schedulers.asyncio import AsyncIOScheduler
 from . import db
 from .alerts.telegram import dispatch
 from .collectors.jobs import JOBS, run_job
+from .collectors.wallets import WALLET_JOBS
 from .config import get_settings
 from .coresight.client import CoresightClient, RequestRecord
 from .models import ApiRequestLog, utcnow
@@ -61,8 +62,11 @@ def intervals() -> dict[str, int]:
     return out
 
 
+ALL_JOBS = {**JOBS, **WALLET_JOBS}
+
+
 async def run_named(name: str) -> dict:
-    return await run_job(name, get_client(), JOBS[name])
+    return await run_job(name, get_client(), ALL_JOBS[name])
 
 
 async def run_alerts() -> dict:
@@ -80,7 +84,15 @@ def start_scheduler() -> None:
     for job, minutes in intervals().items():
         scheduler.add_job(run_named, "interval", minutes=minutes, args=[job], id=job, next_run_time=first)
         first += timedelta(seconds=20)
-    scheduler.add_job(run_alerts, "interval", minutes=get_settings().alerts_interval_minutes, id="alerts")
+    st = get_settings()
+    scheduler.add_job(run_alerts, "interval", minutes=st.alerts_interval_minutes, id="alerts")
+    # wallet intelligence: jobs skip themselves (no request) when their provider key is not configured
+    scheduler.add_job(run_named, "interval", minutes=st.wallet_poll_interval_minutes, args=["poll_wallet_trades"],
+                      id="poll_wallet_trades", next_run_time=first + timedelta(seconds=20))
+    scheduler.add_job(run_named, "interval", minutes=st.wallet_discovery_interval_minutes, args=["discover_wallets"],
+                      id="discover_wallets", next_run_time=first + timedelta(seconds=60))
+    scheduler.add_job(run_named, "interval", minutes=st.wallet_pnl_interval_minutes, args=["refresh_wallet_pnl"],
+                      id="refresh_wallet_pnl", next_run_time=first + timedelta(seconds=120))
     scheduler.start()
     log.info("scheduler started: %s", intervals())
 
@@ -97,6 +109,20 @@ def stop_scheduler() -> None:
     if scheduler is not None:
         scheduler.shutdown(wait=False)
         scheduler = None
+
+
+def providers_status() -> dict:
+    from .providers.base import month_usage
+
+    st = get_settings()
+    return {
+        "helius": {"configured": bool(st.helius_api_key), "requests_this_month": month_usage("helius"),
+                   "monthly_budget": st.helius_monthly_request_budget,
+                   "note": "Free plan: 1M credits/month; each history request costs 10 credits (~100k requests)."},
+        "solanatracker": {"configured": bool(st.solanatracker_api_key), "requests_this_month": month_usage("solanatracker"),
+                          "monthly_budget": st.solanatracker_monthly_request_budget,
+                          "note": "Free plan: 2,500 requests/month."},
+    }
 
 
 def data_mode() -> dict:
