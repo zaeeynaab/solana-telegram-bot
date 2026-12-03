@@ -9,14 +9,15 @@ export function ActivityChart({ data, height = 220 }: { data: { date: string; ca
   return (
     <div style={{ width: "100%", height }} aria-label="Call activity chart">
       <ResponsiveContainer>
-        <BarChart data={data} margin={{ top: 8, right: 8, left: -16, bottom: 0 }}>
+        <BarChart data={data} margin={{ top: 8, right: -8, left: -16, bottom: 0 }}>
           <CartesianGrid stroke="#1b2638" vertical={false} />
           <XAxis dataKey="date" tick={AXIS} tickFormatter={(d: string) => d.slice(5)} />
-          <YAxis tick={AXIS} allowDecimals={false} />
+          <YAxis yAxisId="calls" tick={AXIS} allowDecimals={false} />
+          <YAxis yAxisId="sm" orientation="right" tick={AXIS} allowDecimals={false} />
           <Tooltip {...TOOLTIP} />
           <Legend wrapperStyle={{ fontSize: 12 }} />
-          <Bar dataKey="calls" name="CORESIGHT calls" fill="#4f8cff" radius={[3, 3, 0, 0]} />
-          <Bar dataKey="smart_money" name="Smart-money wallets at call" fill="#22c58b" radius={[3, 3, 0, 0]} />
+          <Bar yAxisId="calls" dataKey="calls" name="CORESIGHT calls (left axis)" fill="#4f8cff" radius={[3, 3, 0, 0]} />
+          <Bar yAxisId="sm" dataKey="smart_money" name="Smart-money wallets at call (right axis)" fill="#22c58b" radius={[3, 3, 0, 0]} />
         </BarChart>
       </ResponsiveContainer>
     </div>

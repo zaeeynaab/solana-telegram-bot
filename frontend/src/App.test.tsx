@@ -63,9 +63,9 @@ test("creating a narrative posts to the backend", async () => {
 });
 
 test("tracked wallet form rejects non-Solana addresses client-side", async () => {
-  const calls = mockFetch({ "/api/status": () => STATUS, "/api/smart-wallets": () => ({ status: null, items: [], unavailable: [] }), "/api/wallets": () => [] });
+  const calls = mockFetch({ "/api/status": () => STATUS, "/api/smart-wallets": () => ({ status: null, items: [], total: 0, formula: "", providers: {}, unavailable: [] }), "/api/wallets": () => [] });
   renderAt("/smart-money");
-  fireEvent.click(await screen.findByRole("button", { name: "My tracked wallets" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Wallets I follow" }));
   fireEvent.change(await screen.findByLabelText("Wallet address"), { target: { value: "0x1234" } });
   fireEvent.click(screen.getByRole("button", { name: "Track wallet" }));
   expect(await screen.findByText(/valid Solana wallet address/)).toBeInTheDocument();
@@ -82,4 +82,20 @@ test("alerts page lists unsupported wallet alerts with reasons", async () => {
   expect(await screen.findByText("Called token reaches a new peak multiple")).toBeInTheDocument();
   expect(screen.getByText(/needs timestamps/)).toBeInTheDocument();
   expect(screen.getByText(/Telegram is not configured/)).toBeInTheDocument();
+});
+
+
+test("smart money lists discovered wallets with realized PnL and a follow button", async () => {
+  mockFetch({
+    "/api/status": () => STATUS,
+    "/api/smart-wallets": () => ({ total: 1, formula: "Unrealized PnL is never scored.", providers: { solanatracker: { configured: true, requests_this_month: 12, monthly_budget: 2300, note: "" } },
+      items: [{ wallet: "5Q544fKrFoe6tsEbD7S8EmxGTJYAKtTVhAW5Q5pge4j1", label: "Whale", identity_type: null, tags: ["kol"], realized_pnl: 40000, unrealized_pnl: 5,
+        invested: 80000, roi: 50, win_rate: 62.5, closed_positions: 40, tokens_traded: 60, total_trades: 400, last_trade_at: null, first_collected_at: null,
+        detail_level: "summary", score: 81.2, factors: { profit: 35 }, not_ranked_reason: null, tracked: false }] }),
+  });
+  renderAt("/smart-money");
+  expect(await screen.findByText("$40.0K")).toBeInTheDocument();
+  expect(screen.getByText("62.5%")).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Follow" })).toBeInTheDocument();
+  expect(screen.getByText(/12 \/ 2,300 requests/)).toBeInTheDocument();
 });

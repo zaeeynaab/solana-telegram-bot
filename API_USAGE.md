@@ -36,6 +36,16 @@ be exhausted by default. Change intervals on the Settings page; the backend enfo
 * **Batch lookup** (`POST /v1/calls/batch`, Pro; counts as 5 calls) is implemented in the client for watchlists.
   It is not scheduled, because synced calls already cover watchlisted tokens.
 
+## Wallet providers
+
+| Provider | Free plan | Our budget | Used by |
+|---|---|---|---|
+| Solana Tracker | 2,500 requests/month, 3 req/s | 2,300/month (`SOLANATRACKER_MONTHLY_REQUEST_BUDGET`) | discovery (3 tokens/hour max, only new strong calls), PnL refresh (5 wallets / 6 h) |
+| Helius | 1M credits/month; parsed history = 10 credits | 80,000 requests/month (`HELIUS_MONTHLY_REQUEST_BUDGET`) | followed-wallet trades, in rotation |
+
+Both clients count their own requests in `api_request_logs` (paths prefixed `solanatracker:` / `helius:`) and refuse to
+send once the month's budget is used; the jobs then stop until the next month. Usage is shown on Settings.
+
 ## Preserving data after access ends
 
 Everything is stored locally with collection timestamps and source endpoint. Export any dataset as CSV or JSON

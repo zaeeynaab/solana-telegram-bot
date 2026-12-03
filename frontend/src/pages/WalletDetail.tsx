@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { api } from "../api";
+import { WalletIntelPanel } from "../components/WalletIntelPanel";
 import { Address, Card, Empty, ErrorBox, Loading, Notice } from "../components/ui";
 import { dt, num, usd } from "../format";
 import { attempt, useApi } from "../hooks";
@@ -27,7 +28,12 @@ export default function WalletDetail() {
         </div>
       </div>
       <ErrorBox error={err} />
-      <Notice kind="warn">{data.activity_notice}</Notice>
+      <Notice kind={data.activity_available ? "info" : "warn"}>{data.activity_notice}</Notice>
+      {data.trades && (
+        <WalletIntelPanel intel={{ profile: data.profile ?? null, profile_history: data.profile_history ?? [], token_entries: data.token_entries ?? [],
+          trades: data.trades, clusters: data.clusters ?? [], narratives: data.narratives ?? [] }} />
+      )}
+      <div style={{ height: 16 }} />
       <div className="grid g2">
         <Card title="Profile">
           <div className="form">

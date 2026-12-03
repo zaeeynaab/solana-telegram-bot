@@ -52,4 +52,7 @@ export const EVENT_LABELS: Record<string, string> = {
   new_reject: "Rejected",
   new_smart_wallet: "New smart wallet",
   narrative_momentum: "Narrative momentum",
+  tracked_wallet_buy: "Wallet buy",
+  tracked_wallet_sell: "Wallet sell",
+  wallet_cluster: "Wallet cluster",
 };

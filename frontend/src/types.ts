@@ -76,4 +76,25 @@ export type TrackedWallet = {
   smart_wallet: { label: string | null; total_profit_usd: number | null; calls_traded: number | null; score: number | null } | null;
   activity_available: boolean;
   activity_notice: string;
+  pnl_available?: boolean;
+} & Partial<WalletIntel>;
+
+export type WalletTradeRow = {
+  signature: string; mint: string; symbol: string | null; side: "buy" | "sell"; token_amount: number | null;
+  quote_amount: number | null; quote_symbol: string | null; protocol: string | null; block_time: string;
+};
+
+export type WalletIntel = {
+  profile: {
+    realized_pnl: number | null; unrealized_pnl: number | null; win_rate: number | null; roi: number | null;
+    tokens_traded: number | null; total_trades: number | null; closed_positions: number | null;
+    score: number | null; factors: Record<string, number> | null; not_ranked_reason: string | null;
+    tags: string[]; label: string | null; last_trade_at: string | null; detail_level: string; avg_hold_secs: number | null;
+  } | null;
+  profile_history: { collected_at: string; realized_pnl: number | null; win_rate: number | null }[];
+  token_entries: { mint: string; symbol: string | null; first_buy_at: string | null; last_trade_at: string | null; buy_usd: number | null;
+    sell_usd: number | null; token_total: number | null; roi: number | null; holding: boolean | null; called_by_coresight: boolean }[];
+  trades: WalletTradeRow[];
+  clusters: { id: number; mint: string; label: string; window_minutes: number; wallet_count: number; entry_at: string; detected_at: string }[];
+  narratives: string[];
 };

@@ -24,6 +24,21 @@ _Last updated: 2026-11-29_
 
 Test status: backend 35/35 passing, frontend 5/5 passing, `tsc` clean, production build OK.
 
+## Wallet intelligence (2026-12-03)
+
+| Feature | Status |
+|---|---|
+| Solana Tracker client (wallet PnL summary, token traders) + monthly budget guard | ✓ tested (mocked from documented responses); live endpoint confirmed (401 without key) |
+| Helius client (parsed transaction history) + trade extraction from token/SOL movements | ✓ tested (mocked from documented responses) |
+| Automatic discovery of profitable wallets from strong CORESIGHT calls | ✓ |
+| Transparent wallet score (realized PnL, win rate, sample, ROI, recency; unrealized never scored) | ✓ |
+| Followed-wallet buy/sell tracking + Telegram alerts | ✓ |
+| Synchronized-entry clusters (5m–24h windows) with evidence; repeated co-trading | ✓ |
+| Dashboard: Smart Money, wallet profiles, clusters, token profitable wallets, settings, exports | ✓ |
+| Server: setup asks for the optional keys; `deploy/set_keys.sh` changes any key or the dashboard password | ✓ |
+
+Waiting on the owner: free Helius and Solana Tracker API keys, entered on the server.
+
 ## Blocked / waiting on the owner
 
 1. ~~CORESIGHT API key~~: configured; live on the Starter plan; 824 calls backfilled.

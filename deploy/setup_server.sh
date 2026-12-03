@@ -82,6 +82,21 @@ else
 fi
 chmod 600 "$ENV_FILE"
 
+# Optional wallet-tracking keys (free plans). Asked only if not set yet; press Enter to skip.
+set_env() { # set_env NAME VALUE  (replaces any existing line; value never echoed)
+  local tmp; tmp="$(mktemp)"; grep -v "^$1=" "$ENV_FILE" > "$tmp" || true
+  printf '%s=%s\n' "$1" "$2" >> "$tmp"; cat "$tmp" > "$ENV_FILE"; rm -f "$tmp"
+}
+optional_key() { # optional_key NAME "description"
+  if ! grep -q "^$1=..*" "$ENV_FILE"; then
+    local v=""; read -r -s -p "$2 (press Enter to skip): " v </dev/tty || true; echo
+    [ -n "$v" ] && set_env "$1" "$v"
+  fi
+}
+say "Optional wallet tracking keys"
+optional_key HELIUS_API_KEY "Helius API key (wallet buys/sells; free at helius.dev)"
+optional_key SOLANATRACKER_API_KEY "Solana Tracker API key (wallet PnL & discovery; free at solanatracker.io)"
+
 say "Installing the backend"
 [ -d "$APP_DIR/.venv" ] || python3 -m venv "$APP_DIR/.venv"
 "$APP_DIR/.venv/bin/pip" install -q --upgrade pip

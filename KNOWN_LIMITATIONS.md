@@ -1,5 +1,19 @@
 # Known limitations
 
+## Wallet data (added 2026-12-03)
+
+Wallet features now use two optional providers on their free plans:
+* **Solana Tracker** (2,500 requests/month): wallet PnL summaries (realized/unrealized, win rate, closed positions) and,
+  per token, the traders with their first-buy time and PnL. Used for wallet discovery, ranking and cluster detection.
+* **Helius** (1M credits/month; 10 credits per parsed-history request): buys and sells of followed wallets, polled in
+  rotation within an 80,000-request monthly budget (e.g. 3 wallets per 2-minute run; with 20 followed wallets each is
+  checked about every 13 minutes). Alerts therefore arrive minutes, not seconds, after a trade.
+
+Remaining limits: discovery only scans tokens CORESIGHT called (default: 20+ smart-money wallets), 3 per hour;
+win rate appears after a wallet's full PnL summary is fetched (5 wallets every 6 hours); trade amounts are the
+wallet's net token movements and can include fees; exit-pattern similarity is not yet analysed.
+The sections below describe what the CORESIGHT API alone does not provide.
+
 ## Not provided by the CORESIGHT API (verified against its documentation, version 2026-11-01)
 
 | Requested capability | Status | Why |

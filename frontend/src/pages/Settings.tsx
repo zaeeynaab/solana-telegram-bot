@@ -8,16 +8,30 @@ type Status = {
   data: { mode: string; last_successful_sync_at: string | null; auth_ok: boolean | null; auth_checked_at: string | null; auth_error: string | null };
   coresight: { plan: string | null; delay_minutes: number | null; api_version: string | null; rate_limit: number | null; rate_remaining: number | null; requests_this_month: number; smart_wallets: any; backfill_completed_at: string | null };
   telegram_configured: boolean;
+  providers?: Record<string, { configured: boolean; requests_this_month: number; monthly_budget: number; note: string }>;
   jobs: Record<string, { status: string; started_at: string; finished_at: string | null; message: string | null; requests: number }>;
   intervals_minutes: Record<string, number>;
   scheduler_running: boolean;
 };
-type SettingsData = { intervals_minutes: Record<string, number>; min_intervals_minutes: Record<string, number>; event_thresholds: Record<string, number> };
+type SettingsData = { intervals_minutes: Record<string, number>; min_intervals_minutes: Record<string, number>; event_thresholds: Record<string, number>; wallet_discovery: Record<string, number> };
+const DISCOVERY_HELP: Record<string, string> = {
+  min_smart_money: "Scan CORESIGHT calls with at least this many smart-money wallets",
+  min_realized_usd: "Minimum realized profit (USD) for a wallet to count as profitable",
+  min_tokens_traded: "Ignore wallets with fewer tokens traded (one-off winners)",
+  tokens_per_run: "Tokens scanned per hourly run (1 Solana Tracker request each)",
+  pnl_refresh_per_run: "Wallet PnL summaries fetched per run (every 6 hours)",
+  cluster_window_minutes: "Cluster window: 5, 15, 30, 60, 360 or 1440 minutes",
+  cluster_min_wallets: "Minimum wallets for a cluster signal",
+  min_call_age_minutes: "Wait this long after a call before scanning its traders",
+  max_call_age_hours: "Only scan calls newer than this",
+};
 type Requests = { month_total: number; month_by_path: Record<string, number>; recent: { method: string; path: string; status: number | null; error: string | null; ms: number; rate_remaining: number | null; attempt: number; at: string }[] };
 
 const QUOTA: Record<string, number> = { sandbox: 1000, starter: 10000, pro: 50000 };
-const JOBS = ["detect_plan", "backfill_calls", "sync_changes", "collect_stats", "sync_rejects", "probe_smart_wallets"];
-const DATASETS = ["calls", "call_snapshots", "stats", "rejects", "smart_wallets", "events", "narratives", "alerts"];
+const JOBS = ["detect_plan", "backfill_calls", "sync_changes", "collect_stats", "sync_rejects", "probe_smart_wallets",
+  "discover_wallets", "refresh_wallet_pnl", "poll_wallet_trades"];
+const DATASETS = ["calls", "call_snapshots", "stats", "rejects", "smart_wallets", "events", "narratives", "alerts",
+  "wallet_profiles", "wallet_trades", "wallet_token_entries", "wallet_clusters"];
 
 export default function Settings() {
   const status = useApi<Status>("/status");
@@ -25,14 +39,15 @@ export default function Settings() {
   const reqs = useApi<Requests>("/requests?limit=30");
   const [iv, setIv] = useState<Record<string, number>>({});
   const [th, setTh] = useState<Record<string, number>>({});
+  const [wd, setWd] = useState<Record<string, number>>({});
   const [err, setErr] = useState<string | null>(null);
   const [info, setInfo] = useState<string | null>(null);
   const [running, setRunning] = useState<string | null>(null);
-  useEffect(() => { if (settings.data) { setIv(settings.data.intervals_minutes); setTh(settings.data.event_thresholds); } }, [settings.data]);
+  useEffect(() => { if (settings.data) { setIv(settings.data.intervals_minutes); setTh(settings.data.event_thresholds); setWd(settings.data.wallet_discovery ?? {}); } }, [settings.data]);
   if (status.loading && !status.data) return <Loading />;
   const st = status.data;
   const save = async () => {
-    const m = await attempt(() => api.put("/settings", { intervals: iv, event_thresholds: th }));
+    const m = await attempt(() => api.put("/settings", { intervals: iv, event_thresholds: th, wallet_discovery: wd }));
     setErr(m);
     if (!m) { setInfo("Settings saved."); settings.reload(); status.reload(); }
   };
@@ -59,6 +74,10 @@ export default function Settings() {
             <Stat label="Rate limit remaining" value={st.coresight.rate_remaining !== null ? `${st.coresight.rate_remaining} / ${st.coresight.rate_limit}` : "—"} />
             <Stat label="Backfill" value={st.coresight.backfill_completed_at ? ago(st.coresight.backfill_completed_at) : "not yet"} />
             <Stat label="Telegram" value={st.telegram_configured ? "configured" : "not configured"} />
+            {st.providers && Object.entries(st.providers).map(([k, p]) => (
+              <Stat key={k} label={`${k === "helius" ? "Helius" : "Solana Tracker"} requests this month`} hint={p.note}
+                value={p.configured ? `${num(p.requests_this_month, 0)} / ${num(p.monthly_budget, 0)}` : "not configured"} />
+            ))}
           </div>
         </>
       )}
@@ -101,6 +120,14 @@ export default function Settings() {
                 <label key={k} className="row" style={{ marginBottom: 6 }}>
                   <span className="mono" style={{ width: 170 }}>{k}</span>
                   <input type="number" step="any" value={v} onChange={(e) => setTh({ ...th, [k]: Number(e.target.value) })} aria-label={k} style={{ width: 100, minWidth: 0 }} />
+                </label>
+              ))}
+              <h3>Wallet discovery & clusters</h3>
+              {Object.entries(wd).map(([k, v]) => (
+                <label key={k} className="row" style={{ marginBottom: 6 }} title={DISCOVERY_HELP[k]}>
+                  <span className="mono" style={{ width: 170 }}>{k}</span>
+                  <input type="number" step="any" value={v} onChange={(e) => setWd({ ...wd, [k]: Number(e.target.value) })} aria-label={k} style={{ width: 100, minWidth: 0 }} />
+                  <span className="muted" style={{ fontSize: 12 }}>{DISCOVERY_HELP[k]}</span>
                 </label>
               ))}
               <button className="primary" onClick={save}>Save settings</button>

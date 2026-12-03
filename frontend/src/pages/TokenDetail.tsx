@@ -13,6 +13,10 @@ type Detail = TokenRow & {
   events: FeedEvent[];
   rejects: { id: string; reason: string | null; rejected_at: string | null }[];
   smart_wallets: { wallet: string; label: string | null; profit_usd: number | null; tracked: boolean }[];
+  profitable_wallets: { wallet: string; label: string | null; realized_pnl: number | null; win_rate: number | null; first_buy_at: string | null;
+    buy_usd: number | null; token_total: number | null; roi: number | null; holding: boolean | null; tracked: boolean }[];
+  wallet_trades: { wallet: string; side: string; token_amount: number | null; quote_amount: number | null; quote_symbol: string | null; block_time: string; signature: string }[];
+  wallet_clusters: { id: number; label: string; wallet_count: number; window_minutes: number; time_difference_minutes: number; first_entry_at: string; explanation: string }[];
   unavailable: Record<string, string>;
 };
 
@@ -86,13 +90,27 @@ export default function TokenDetail() {
           </div>
           <ErrorBox error={err} />
         </Card>
-        <Card title="Smart wallets on this token">
-          {data.smart_wallets.length ? (
-            <table><thead><tr><th>Wallet</th><th>Label</th><th className="num">Realized profit</th></tr></thead>
-              <tbody>{data.smart_wallets.map((w) => (
-                <tr key={w.wallet}><td><Address value={w.wallet} to={`/smart-money/${w.wallet}`} /></td><td>{w.label ?? "—"}</td><td className="num">{usd(w.profit_usd)}</td></tr>
+        <Card title={`Profitable wallets in this token (${data.profitable_wallets.length})`}>
+          {data.profitable_wallets.length ? (
+            <div className="table-wrap"><table><thead><tr><th>Wallet</th><th>First buy</th><th className="num">Realized PnL (all)</th><th className="num">Win rate</th><th className="num">PnL here</th></tr></thead>
+              <tbody>{data.profitable_wallets.map((w) => (
+                <tr key={w.wallet}><td><Address value={w.wallet} to={`/smart-money/${w.wallet}`} />{w.tracked && <span className="chip" style={{ marginLeft: 4 }}>following</span>}</td>
+                  <td>{ago(w.first_buy_at)}</td><td className="num">{usd(w.realized_pnl)}</td>
+                  <td className="num">{w.win_rate == null ? "—" : pct(w.win_rate, false)}</td><td className="num">{usd(w.token_total)}</td></tr>
+              ))}</tbody></table></div>
+          ) : <Empty>No profitable wallets recorded for this token yet. Discovery scans CORESIGHT calls with 20+ smart-money wallets (Solana Tracker).</Empty>}
+          {data.wallet_clusters.map((c) => (
+            <Notice key={c.id}><b>{c.label}:</b> {c.wallet_count} wallets within {num(c.time_difference_minutes, 1)} min. {c.explanation}</Notice>
+          ))}
+        </Card>
+        <Card title={`Buys & sells by followed wallets (${data.wallet_trades.length})`}>
+          {data.wallet_trades.length ? (
+            <table><thead><tr><th>When</th><th>Wallet</th><th>Side</th><th className="num">For</th></tr></thead>
+              <tbody>{data.wallet_trades.map((t) => (
+                <tr key={t.signature + t.wallet}><td>{ago(t.block_time)}</td><td><Address value={t.wallet} to={`/wallets/${t.wallet}`} /></td>
+                  <td className={t.side === "buy" ? "pos" : "neg"}>{t.side}</td><td className="num">{num(t.quote_amount, 4)} {t.quote_symbol}</td></tr>
               ))}</tbody></table>
-          ) : <Empty>No wallet identities. CORESIGHT gives only a count of smart-money wallets at call; named wallets appear when /v1/smart-wallets provides them.</Empty>}
+          ) : <Empty>None of the wallets you follow have traded this token.</Empty>}
         </Card>
         <Card title="Activity for this token">
           <EventList events={data.events} empty="No events for this token." />

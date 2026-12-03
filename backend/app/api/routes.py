@@ -586,11 +586,18 @@ def clusters(min_shared: int = Query(2, ge=2, le=20), min_smart_money: int = Que
 # ------------------------------------------------------------------ tracked wallets
 def _wallet_dict(s: Session, w: TrackedWallet) -> dict:
     sw = s.get(SmartWallet, w.address)
+    prof = s.get(WalletProfile, w.address)
+    last = s.execute(select(WalletTrade, Token).outerjoin(Token, Token.mint == WalletTrade.mint)
+                     .where(WalletTrade.address == w.address).order_by(WalletTrade.block_time.desc()).limit(1)).first()
     return {"address": w.address, "name": w.name, "following": w.following, "created_at": iso(w.created_at),
             "labels": [l.label for l in w.labels],
             "notes": [{"id": n.id, "body": n.body, "created_at": iso(n.created_at)} for n in w.notes],
             "smart_wallet": None if not sw else {"label": sw.label, "total_profit_usd": sw.total_profit_usd,
                                                  "calls_traded": sw.calls_traded, "score": sw.score},
+            "profile": None if not prof else {"realized_pnl": prof.realized_pnl, "win_rate": prof.win_rate,
+                                              "roi": prof.roi, "tokens_traded": prof.tokens_traded},
+            "trades": [] if not last else [{"side": last[0].side, "symbol": last[1].symbol if last[1] else None,
+                                            "mint": last[0].mint, "block_time": iso(last[0].block_time)}],
             "activity_available": bool(get_settings().helius_api_key),
             "activity_notice": WALLET_DATA_NOTICE if not get_settings().helius_api_key else
             "Buys and sells are read from Helius in rotation; new trades appear within a few minutes.",

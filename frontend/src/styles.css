@@ -79,6 +79,9 @@ button:disabled { opacity: .5; cursor: not-allowed; }
 .ev-new_reject { color: var(--amber); }
 .ev-new_smart_wallet { color: var(--purple); }
 .ev-narrative_momentum { color: var(--amber); }
+.ev-tracked_wallet_buy { color: var(--green); }
+.ev-tracked_wallet_sell { color: var(--red); }
+.ev-wallet_cluster { color: var(--purple); }
 .chip { display: inline-block; padding: 1px 8px; border-radius: 6px; font-size: 12px; background: var(--panel-2); border: 1px solid var(--line); color: var(--text); }
 .chip-muted { color: var(--muted); }
 .chip button { border: none; background: none; padding: 0 0 0 4px; color: var(--muted); }

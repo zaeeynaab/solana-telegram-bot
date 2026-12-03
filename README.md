@@ -59,6 +59,10 @@ All configuration is via environment variables (or `backend/.env`); see [.env.ex
   It stays on the server. The browser never sees it, and it is never logged.
   *Alternative:* if your host can inject an `x-api-key` header for `www.coresightbot.app` (for example a network
   secret in a cloud environment), leave this empty.
+* **`SOLANATRACKER_API_KEY`** (optional, free plan): wallet PnL/win rate, automatic discovery of profitable wallets from
+  strong CORESIGHT calls, and synchronized-entry cluster detection. Get one at https://www.solanatracker.io/account/data-api.
+* **`HELIUS_API_KEY`** (optional, free plan): buy/sell tracking and alerts for wallets you follow. Get one at https://www.helius.dev.
+  On a server installed with the setup script, run `sudo bash /opt/narrative-radar/deploy/set_keys.sh` to add or change any key.
 * **`TELEGRAM_BOT_TOKEN` / `TELEGRAM_CHAT_ID`**: create a bot with @BotFather, add it to your chat or channel, and
   use that chat's id. Then enable rules on the Alerts page and press **Send test message**.
 * **`DATABASE_URL`**: SQLite by default. PostgreSQL works by changing the URL (and installing a driver such as `psycopg`).
