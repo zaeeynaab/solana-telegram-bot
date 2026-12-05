@@ -88,6 +88,16 @@ npm run dev
 
 ## 4. Put it online (production)
 
+**Easiest: the one-command installer (Ubuntu server, logged in as root).** It sets up everything and doesn't touch other apps on the server:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/zaeeynaab/solana-telegram-bot/claude/trusting-hopper-347mdm/nexus-ai/deploy/install.sh | bash
+```
+
+Run the same command again any time to update NEXUS. Your settings and data are kept.
+
+**Manual setup**, if you prefer doing each step yourself:
+
 Simplest setup: one small Linux server running both the app and the database.
 
 1. Install Node.js 22 and PostgreSQL on the server, create a database, and clone this repository.
