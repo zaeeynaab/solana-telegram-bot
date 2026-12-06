@@ -41,6 +41,13 @@ def _int(v):
     return None if v is None else int(v)
 
 
+def _fmt(v) -> str:
+    """Human number: 45.0 -> '45', 51.190000000000005 -> '51.2', None -> 'n/a'."""
+    if v is None:
+        return "n/a"
+    return f"{float(v):.1f}".rstrip("0").rstrip(".")
+
+
 def _label(rec: dict) -> str:
     return rec.get("symbol") or rec.get("name") or rec["mint"][:6]
 
@@ -124,7 +131,7 @@ def upsert_call(s: Session, rec: dict, *, endpoint: str, backfill: bool, now: da
             dedupe_key=f"new_call:{mint}",
             occurred_at=called_at,
             mint=mint,
-            reason=f"CORESIGHT called {label} (tier {call.tier}, alpha score {call.alpha_score}).",
+            reason=f"CORESIGHT called {label} (tier {call.tier}, alpha score {_fmt(call.alpha_score)}).",
             details={**common, "market_cap_at_call": call.market_cap_at_call, "liquidity_at_call": call.liquidity_at_call},
             backfill=backfill,
         )
@@ -145,11 +152,11 @@ def upsert_call(s: Session, rec: dict, *, endpoint: str, backfill: bool, now: da
             )
         risks = []
         if call.rug_ratio is not None and call.rug_ratio >= th["risk_rug_ratio"]:
-            risks.append(f"rug ratio {call.rug_ratio}")
+            risks.append(f"rug ratio {_fmt(call.rug_ratio)}%")
         if call.bundler_rate is not None and call.bundler_rate >= th["risk_bundler_rate"]:
-            risks.append(f"bundler rate {call.bundler_rate}")
+            risks.append(f"bundler rate {_fmt(call.bundler_rate)}%")
         if call.top10_rate is not None and call.top10_rate >= th["risk_top10_rate"]:
-            risks.append(f"top-10 holder share {call.top10_rate}%")
+            risks.append(f"top-10 holder share {_fmt(call.top10_rate)}%")
         if risks:
             emit(
                 s,

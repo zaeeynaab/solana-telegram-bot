@@ -47,3 +47,10 @@ def test_docs_sample_smart_wallet_is_never_stored(session):
     rec = {"wallet": "Hq4vXn9TrLm2WcYd7BsKp3eJ5ZaUf8GoRiN6xVtQwMdE", "chain": "solana", "summary": {}}
     assert upsert_smart_wallet(session, rec, backfill=False)["skipped"]
     assert session.scalar(select(func.count()).select_from(SmartWallet)) == 0
+
+
+def test_alert_numbers_are_human_readable(session):
+    upsert_call(session, call_rec(M2, "RSK", rug=0, top10=51.190000000000005, smc=0, alpha=45.0), endpoint="/v1/calls", backfill=False)
+    session.commit()
+    reasons = " ".join(session.scalars(select(ActivityEvent.reason)))
+    assert "51.2%" in reasons and "alpha score 45)" in reasons and "51.19000" not in reasons
