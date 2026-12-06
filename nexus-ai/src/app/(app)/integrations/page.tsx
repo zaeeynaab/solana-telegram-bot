@@ -14,7 +14,7 @@ export const metadata = { title: "Integrations" };
 type Row = { provider: string; status: string; account_label: string; config: Record<string, string>; last_error: string | null; connected_at: Date | null };
 
 function Status({ row, envFallback }: { row?: Row; envFallback?: boolean }) {
-  if (row?.status === "connected") return <Badge tone="green">Connected{row.account_label ? `: ${row.account_label}` : ""}</Badge>;
+  if (row?.status === "connected") return <Badge tone="green">Connected</Badge>;
   if (row?.status === "error") return <Badge tone="red">Needs attention</Badge>;
   if (envFallback) return <Badge tone="blue">Using server key</Badge>;
   return <Badge tone="amber">Pending configuration</Badge>;
@@ -29,6 +29,7 @@ function Section({ title, row, envFallback, why, cost, free, without, children }
         <dt className="font-semibold text-slate-700">Free option</dt><dd className="min-w-0 break-words [&_code]:break-all">{free}</dd>
         <dt className="font-semibold text-slate-700">Without it</dt><dd className="min-w-0 break-words [&_code]:break-all">{without}</dd>
       </dl>
+      {row?.status === "connected" && row.account_label && <p className="mb-3 break-all text-xs text-emerald-700">Connected: {row.account_label}</p>}
       {row?.last_error && <p className="mb-3 rounded-lg bg-rose-50 px-3 py-2 text-xs text-rose-700">{row.last_error}</p>}
       {children}
       {row && (

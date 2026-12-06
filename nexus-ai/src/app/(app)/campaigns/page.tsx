@@ -40,7 +40,7 @@ export default async function Campaigns({ searchParams }: { searchParams: SP }) 
         <Stat label="Sending window" value={<span className="text-lg">{s.send_window_start}–{s.send_window_end}</span>} hint={inSendWindow(s) ? "Open now" : "Closed now (scheduled sends wait)"} />
         <Stat label="Emergency stop" value={<span className={`text-lg ${s.emergency_stop ? "text-rose-600" : "text-emerald-600"}`}>{s.emergency_stop ? "ON" : "Off"}</span>} />
       </div>
-      <div className="grid gap-6 lg:grid-cols-2">
+      <div className="grid gap-6 lg:grid-cols-2 [&>*]:min-w-0">
         <Card title="Campaigns" padded={false}>
           <div className="overflow-x-auto">
             <table className="table">
