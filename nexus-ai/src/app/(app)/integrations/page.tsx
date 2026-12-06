@@ -69,7 +69,7 @@ export default async function Integrations({ searchParams }: { searchParams: SP 
         <Section title="Free / alternative AI (OpenAI-compatible)" row={get("openai_compat")}
           why="Alternative AI provider. Used only if no Claude key is connected."
           cost="Depends on provider. Google Gemini and Groq offer free tiers; Ollama runs free on your own computer."
-          free={<>Gemini: base URL <code>https://generativelanguage.googleapis.com/v1beta/openai</code>, model e.g. <code>gemini-2.5-flash</code>, key from aistudio.google.com. Note: free tiers may use your prompts to improve their models.</>}
+          free={<>Gemini: base URL <code>https://generativelanguage.googleapis.com/v1beta/openai</code>, model e.g. <code>gemini-3.5-flash-lite</code>, key from aistudio.google.com. Note: free tiers may use your prompts to improve their models.</>}
           without="Same as without Claude.">
           <form action={connectProvider} className="grid gap-2 sm:grid-cols-2">
             <input type="hidden" name="provider" value="openai_compat" />
