@@ -92,6 +92,8 @@ say "Step 7/8: Building the app (5-15 minutes on a small server; please wait)"
 sudo -u nexus -H env NODE_OPTIONS=--max-old-space-size=1536 NEXT_TELEMETRY_DISABLED=1 npm run -s build
 
 say "Step 8/8: Starting NEXUS and keeping it running"
+BIND=0.0.0.0
+if grep -q '^APP_URL=https://' "$APP/.env"; then BIND=127.0.0.1; fi   # behind Caddy (https.sh)
 cat > /etc/systemd/system/$SVC.service <<UNIT
 [Unit]
 Description=NEXUS AI
@@ -101,7 +103,7 @@ Wants=network-online.target
 [Service]
 User=nexus
 WorkingDirectory=$APP
-Environment=NODE_ENV=production PORT=$PORT HOSTNAME=0.0.0.0 NEXT_TELEMETRY_DISABLED=1 NODE_OPTIONS=--max-old-space-size=512
+Environment=NODE_ENV=production PORT=$PORT HOSTNAME=$BIND NEXT_TELEMETRY_DISABLED=1 NODE_OPTIONS=--max-old-space-size=512
 ExecStart=$(command -v npm) start
 Restart=always
 RestartSec=5
@@ -112,10 +114,13 @@ UNIT
 systemctl daemon-reload
 systemctl enable -q $SVC
 systemctl restart $SVC
-if command -v ufw >/dev/null && ufw status | grep -q "Status: active"; then ufw allow "$PORT"/tcp >/dev/null; fi
+if [ "$BIND" = 0.0.0.0 ] && command -v ufw >/dev/null && ufw status | grep -q "Status: active"; then ufw allow "$PORT"/tcp >/dev/null; fi
+if [ -f /etc/caddy/nexus.caddy ] && ! grep -qxF "import /etc/caddy/nexus.caddy" /etc/caddy/Caddyfile; then
+  printf '\nimport /etc/caddy/nexus.caddy\n' >> /etc/caddy/Caddyfile && systemctl reload caddy || true
+fi
 
 for _ in $(seq 1 30); do curl -fs "http://127.0.0.1:$PORT/api/health" >/dev/null && break; sleep 2; done
 curl -fs "http://127.0.0.1:$PORT/api/health" >/dev/null || die "NEXUS did not start. Send a screenshot of: journalctl -u $SVC -n 40 --no-pager"
 
 URL=$(grep '^APP_URL=' "$APP/.env" | cut -d= -f2-)
-printf '\n\033[1;32mDONE! NEXUS is running.\033[0m\nOpen this on your phone:  %s/signup\n(Your other apps were not changed.)\n\n' "$URL"
+printf '\n\033[1;32mDONE! NEXUS is running.\033[0m\nOpen this on your phone:  %s\n(Your other apps were not changed.)\n\n' "$URL"
