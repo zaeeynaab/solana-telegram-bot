@@ -36,7 +36,7 @@ def test_risk_flag_thresholds(session):
     upsert_call(session, call_rec(M2, "RSK", rug=25.0, top10=70.0, smc=0), endpoint="/v1/calls", backfill=False)
     session.commit()
     ev = session.scalar(select(ActivityEvent).where(ActivityEvent.event_type == "risk_flag"))
-    assert "rug ratio 25.0" in ev.reason and "top-10" in ev.reason
+    assert "rug ratio 25%" in ev.reason and "top-10" in ev.reason
 
 
 def test_invalid_mint_skipped(session):
