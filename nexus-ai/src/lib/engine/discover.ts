@@ -18,7 +18,8 @@ export const DiscoverParams = z.object({
   services: z.array(z.string()).default([]),
   location: z.string().nullish(),
   days: z.number().int().min(1).max(365).default(60),
-  sources: z.array(z.enum(["defillama_listing", "defillama_raise", "web_search", "job_boards"])).default(["defillama_listing", "defillama_raise", "web_search", "job_boards"]),
+  // DefiLlama's raises endpoint became a paid API (HTTP 402), so it is off unless asked for.
+  sources: z.array(z.enum(["defillama_listing", "defillama_raise", "web_search", "job_boards"])).default(["defillama_listing", "web_search", "job_boards"]),
   pipeline: z.boolean().default(true),
   useInterests: z.boolean().default(false),
   job_feeds: z.array(z.string()).optional(),
@@ -50,15 +51,16 @@ const SearchExtraction = z.object({
   })),
 });
 
-async function candidatesFromSearch(tx: Tx, userId: string, p: DiscoverParams, interests: string[]): Promise<Candidate[]> {
+async function candidatesFromSearch(tx: Tx, userId: string, p: DiscoverParams, interests: string[], stats: Record<string, number>): Promise<Candidate[]> {
   const cfg = await getSearchConfig(tx, userId);
   if (!cfg) throw new Error("No search API connected (add Tavily or Brave on the Integrations page).");
   if (!(await getAiConfig(tx, userId))) throw new Error("Web search results need an AI provider to identify projects.");
-  const queries = buildDiscoveryQueries({ ...p, chains: p.chains.length ? p.chains : [], categories: p.categories.length ? p.categories : interests.slice(0, 2) });
+  const queries = buildDiscoveryQueries({ ...p, chains: p.chains, categories: p.categories.length || p.chains.length ? p.categories : interestsToFilters(interests).categories });
   const results: SearchResult[] = [];
-  for (const q of queries.slice(0, 4)) {
-    for (const r of await webSearch(cfg, q, { max: 8, days: p.days })) if (!results.some((x) => x.url === r.url)) results.push(r);
+  for (const q of queries.slice(0, 6)) {
+    for (const r of await webSearch(cfg, q.query, { max: 8, days: q.news ? p.days : undefined, news: q.news })) if (!results.some((x) => x.url === r.url)) results.push(r);
   }
+  stats.web_results = results.length;
   if (!results.length) return [];
   const listing = results.map((r, i) => `[${i + 1}] ${r.title}\nURL: ${r.url}\nDate: ${r.published ?? "unknown"}\n${r.snippet}`).join("\n\n");
   const out = await aiJson(tx, userId, {
@@ -69,10 +71,16 @@ async function candidatesFromSearch(tx: Tx, userId: string, p: DiscoverParams, i
     schema: SearchExtraction,
   });
   const resultDomains = new Set(results.map((r) => domainOf(r.url)));
+  stats.web_projects_named = out.projects.length;
   return out.projects
-    .filter((x) => x.result_numbers.some((n) => results[n - 1]))
     .map((x) => {
-      const refs = x.result_numbers.map((n) => results[n - 1]).filter(Boolean);
+      // Some models omit or misnumber citations; fall back to the results that actually mention the project's name.
+      let refs = x.result_numbers.map((n) => results[n - 1]).filter(Boolean);
+      if (!refs.length) refs = results.filter((r) => `${r.title} ${r.snippet}`.toLowerCase().includes(x.name.toLowerCase()));
+      return { x, refs };
+    })
+    .filter(({ refs }) => refs.length > 0)
+    .map(({ x, refs }) => {
       const site = x.website && (resultDomains.has(domainOf(x.website)) || refs.some((r) => `${r.snippet} ${r.title}`.toLowerCase().includes(domainOf(x.website) ?? "~"))) ? x.website : null;
       return {
         name: x.name, website: site, x_handle: x.x_handle, chains: x.chains, category: x.category, description: "", source: "web_search",
@@ -86,10 +94,17 @@ async function candidatesFromSearch(tx: Tx, userId: string, p: DiscoverParams, i
     });
 }
 
-async function candidatesFromJobs(feeds: string[]): Promise<Candidate[]> {
+async function candidatesFromJobs(feeds: string[], failures: string[]): Promise<Candidate[]> {
   const out: Candidate[] = [];
   for (const feed of feeds) {
-    for (const job of relevantJobs(await fetchJobFeed(feed))) {
+    let posts;
+    try { posts = await fetchJobFeed(feed); }
+    catch (e) {
+      const msg = (e as Error).message;
+      failures.push(`${domainOf(feed) ?? feed} ${/40[13]/.test(msg) ? "refuses automated access (remove it in Settings)" : `failed (${msg.slice(0, 60)})`}`);
+      continue; // one blocked feed must not stop the others
+    }
+    for (const job of relevantJobs(posts)) {
       if (!job.company) continue;
       const published = job.published && !isNaN(job.published.getTime()) ? job.published : null;
       out.push({
@@ -101,6 +116,7 @@ async function candidatesFromJobs(feeds: string[]): Promise<Candidate[]> {
       });
     }
   }
+  if (failures.length === feeds.length && feeds.length) throw new Error(failures.join("; "));
   return out;
 }
 
@@ -113,6 +129,8 @@ export async function runDiscovery(tx: Tx, userId: string, raw: unknown, progres
   }
   const errors: Record<string, string> = {};
   const counts: Record<string, number> = {};
+  const stats: Record<string, number> = {};
+  const jobWarnings: string[] = [];
   const pools: Candidate[][] = [];
   const run = async (name: string, fn: () => Promise<Candidate[]>) => {
     try { const c = await fn(); counts[name] = c.length; pools.push(c); }
@@ -127,13 +145,15 @@ export async function runDiscovery(tx: Tx, userId: string, raw: unknown, progres
   await progress(20, "Checking recent funding rounds");
   if (p.sources.includes("defillama_raise")) await run("defillama_raise", async () => filterRaises(await fetchRaises(), { days: Math.max(p.days, 90), chains: p.chains, categories: p.categories }));
   await progress(35, "Searching the web");
-  if (p.sources.includes("web_search")) await run("web_search", () => candidatesFromSearch(tx, userId, p, profile.interests));
+  if (p.sources.includes("web_search")) await run("web_search", () => candidatesFromSearch(tx, userId, p, profile.interests, stats));
   await progress(55, "Checking Web3 job boards");
-  if (p.sources.includes("job_boards")) await run("job_boards", () => candidatesFromJobs(p.job_feeds?.length ? p.job_feeds : DEFAULT_JOB_FEEDS));
+  if (p.sources.includes("job_boards")) await run("job_boards", () => candidatesFromJobs(p.job_feeds?.length ? p.job_feeds : DEFAULT_JOB_FEEDS, jobWarnings));
+  if (jobWarnings.length && !errors.job_boards && counts.job_boards === 0) errors.job_boards = jobWarnings.join("; ");
 
-  // Keyword filter (applies to names, descriptions and evidence).
+  // Keywords rank candidates (matches first) but never exclude them: words like "video creators" describe
+  // what the user offers, not what appears in a project's description. Scoring decides relevance later.
   const kw = p.keywords.map((k) => k.toLowerCase());
-  const matchesKw = (c: Candidate) => !kw.length || kw.some((k) => `${c.name} ${c.description} ${c.category} ${c.evidence.map((e) => e.title + " " + e.summary).join(" ")}`.toLowerCase().includes(k));
+  const matchesKw = (c: Candidate) => kw.some((k) => `${c.name} ${c.description} ${c.category} ${c.evidence.map((e) => e.title + " " + e.summary).join(" ")}`.toLowerCase().includes(k));
 
   // Interleave sources so one source does not crowd out the others.
   const merged: Candidate[] = [];
@@ -141,12 +161,14 @@ export async function runDiscovery(tx: Tx, userId: string, raw: unknown, progres
   for (let i = 0; merged.length < p.limit * 3 && pools.some((pool) => pool[i]); i++) {
     for (const pool of pools) {
       const c = pool[i];
-      if (!c || !matchesKw(c)) continue;
+      if (!c) continue;
       const k = c.name.toLowerCase();
       if (seen.has(k)) continue;
       seen.add(k); merged.push(c);
     }
   }
+
+  if (kw.length) merged.sort((a, b) => Number(matchesKw(b)) - Number(matchesKw(a)));
 
   await progress(70, `Saving up to ${p.limit} new projects`);
   const created: string[] = [];
@@ -156,6 +178,6 @@ export async function runDiscovery(tx: Tx, userId: string, raw: unknown, progres
     const r = await upsertCandidate(tx, userId, c);
     if (r.created) created.push(r.id); else updated++;
   }
-  await logActivity(tx, userId, "ai", "discovery_completed", { details: { new: created.length, updated, counts, errors, filters: { chains: p.chains, categories: p.categories, keywords: p.keywords } } });
-  return { newProjectIds: created, updated, counts, errors, pipeline: p.pipeline };
+  await logActivity(tx, userId, "ai", "discovery_completed", { details: { new: created.length, updated, counts, stats, errors, filters: { chains: p.chains, categories: p.categories, keywords: p.keywords } } });
+  return { newProjectIds: created, updated, counts, stats, errors, pipeline: p.pipeline };
 }

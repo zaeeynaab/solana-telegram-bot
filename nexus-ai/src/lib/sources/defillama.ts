@@ -24,11 +24,14 @@ export function filterNewProtocols(data: LlamaProtocol[], opts: { days: number; 
   const now = opts.now ?? Date.now();
   const since = now / 1000 - opts.days * 86400;
   const chains = (opts.chains ?? []).map((c) => c.toLowerCase());
-  const cats = (opts.categories ?? []).map((c) => c.toLowerCase());
+  // Every DefiLlama protocol is DeFi, so broad words are not a category filter.
+  const cats = (opts.categories ?? []).map((c) => c.toLowerCase()).filter((c) => !["defi", "web3", "crypto", "blockchain"].includes(c));
+  const chainOk = (p: LlamaProtocol) => (p.chains ?? [p.chain ?? ""]).some((c) => chains.includes(c.toLowerCase()));
+  const catOk = (p: LlamaProtocol) => cats.some((c) => (p.category ?? "").toLowerCase().includes(c));
   return data
     .filter((p) => p.listedAt && p.listedAt >= since && !p.deadUrl && !p.rugged)
-    .filter((p) => !chains.length || (p.chains ?? [p.chain ?? ""]).some((c) => chains.includes(c.toLowerCase())))
-    .filter((p) => !cats.length || cats.some((c) => (p.category ?? "").toLowerCase().includes(c)))
+    // "Solana, DeFi and RWA projects" means any of them, not all at once.
+    .filter((p) => (!chains.length && !cats.length) || (chains.length && chainOk(p)) || (cats.length && catOk(p)))
     .sort((a, b) => (b.listedAt ?? 0) - (a.listedAt ?? 0))
     .map((p) => {
       const listed = new Date((p.listedAt ?? 0) * 1000);

@@ -210,7 +210,12 @@ async function finishCommandIfDone(commandId: string) {
   const failed = rows.filter((r) => r.status === "failed").length;
   const discoverErrors = rows.filter((r) => r.type === "discover").flatMap((r) => Object.entries((r.result?.errors as Record<string, string>) ?? {}).map(([k, v]) => `${k}: ${v}`));
   const parts = [discovered && `${discovered} new project(s) discovered`, researched && `${researched} researched and scored`, pitches && `${pitches} pitch(es) ready for review`, failed && `${failed} step(s) failed`].filter(Boolean);
-  const summary = `${parts.join(", ") || "Finished"}.${discoverErrors.length ? ` Source issues: ${discoverErrors.join("; ")}` : ""}`;
+  const SOURCE_NAMES: Record<string, string> = { defillama_listing: "DefiLlama new listings", defillama_raise: "DefiLlama funding", web_search: "web search", job_boards: "job boards" };
+  const found = rows.filter((r) => r.type === "discover").map((r) => {
+    const counts = (r.result?.counts as Record<string, number>) ?? {}, stats = (r.result?.stats as Record<string, number>) ?? {};
+    return Object.entries(counts).map(([k, v]) => `${SOURCE_NAMES[k] ?? k} ${v}${k === "web_search" && stats.web_results != null ? ` (from ${stats.web_results} search results)` : ""}`).join(", ");
+  }).filter(Boolean);
+  const summary = `${parts.join(", ") || "Finished"}.${found.length ? ` Candidates found: ${found.join("; ")}.` : ""}${discoverErrors.length ? ` Source issues: ${discoverErrors.join("; ")}` : ""}`;
   await sql`update commands set status = ${failed && !parts.slice(0, 3).some(Boolean) ? "failed" : "completed"}, summary = ${summary}, finished_at = now() where id = ${commandId}`;
 }
 

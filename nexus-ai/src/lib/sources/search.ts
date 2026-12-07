@@ -24,18 +24,22 @@ export async function webSearch(cfg: { provider: "tavily" | "brave"; apiKey: str
   return (data.web?.results ?? []).map((r) => ({ title: r.title, url: r.url, snippet: r.description?.replace(/<[^>]+>/g, "") ?? "", published: r.page_age ?? null }));
 }
 
-/** Build discovery queries from the user's filters. */
-export function buildDiscoveryQueries(p: { chains: string[]; categories: string[]; stages: string[]; keywords: string[]; services: string[]; location?: string | null }): string[] {
-  const topic = [...p.categories, ...p.chains].slice(0, 3).join(" ") || "Web3";
+const BROAD = new Set(["defi", "web3", "crypto", "blockchain", ""]);
+
+/**
+ * Build discovery queries from the user's filters. Each topic (chain or category) gets its own short
+ * queries, because one long query mixing "DeFi RWA Solana video creators" matches almost nothing.
+ * `news` queries use the date window; hiring queries search the general web.
+ */
+export function buildDiscoveryQueries(p: { chains: string[]; categories: string[]; stages: string[]; keywords: string[]; services: string[]; location?: string | null }): { query: string; news: boolean }[] {
+  const topics = [...new Set([...p.chains, ...p.categories.filter((c) => !BROAD.has(c.toLowerCase()))])].slice(0, 3);
+  if (!topics.length) topics.push(p.categories.find((c) => c) ?? "Web3");
   const loc = p.location ? ` ${p.location}` : "";
-  const kw = p.keywords.length ? ` ${p.keywords.slice(0, 3).join(" ")}` : "";
-  const queries = [
-    `new ${topic} crypto project launch announcement${loc}${kw}`,
-    `${topic} project TGE upcoming${loc}${kw}`,
-    `${topic} startup raises seed funding${loc}`,
-    `${topic} project hiring content creator OR video creator OR community manager${loc}`,
-  ];
-  if (p.stages.some((s) => /testnet|mainnet/i.test(s))) queries.push(`${topic} mainnet launch${loc}`);
-  if (p.services.some((s) => /video/i.test(s))) queries.push(`${topic} protocol explainer video needed${loc}`);
-  return [...new Set(queries)];
+  // Most useful first: callers keep only the first few (each search uses one Tavily credit).
+  const queries: { query: string; news: boolean }[] = topics.map((t) => ({ query: `new ${t} crypto project launch${loc}`, news: true }));
+  queries.push({ query: `${topics.join(" OR ")} web3 project hiring content creator OR video editor OR community manager${loc}`, news: false });
+  for (const t of topics) queries.push({ query: `${t} project raises seed funding${loc}`, news: true });
+  queries.push({ query: `${topics[0]} crypto project TGE OR mainnet launch${loc}`, news: true });
+  const seen = new Set<string>();
+  return queries.filter((q) => !seen.has(q.query) && seen.add(q.query));
 }

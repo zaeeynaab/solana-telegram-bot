@@ -6,6 +6,7 @@ import { qualityCheck } from "@/lib/engine/pitch";
 import { parseRobots } from "@/lib/sources/http";
 import { parseJobFeed, relevantJobs } from "@/lib/sources/jobs";
 import { filterNewProtocols, filterRaises } from "@/lib/sources/defillama";
+import { buildDiscoveryQueries } from "@/lib/sources/search";
 import { validateReport } from "@/lib/engine/research";
 import { cleanXHandle, dedupeKey, domainOf } from "@/lib/sources/normalize";
 import { buildMime } from "@/lib/channels/gmail";
@@ -139,11 +140,36 @@ describe("DefiLlama filters", () => {
     expect(out.map((c) => c.name)).toEqual(["New"]);
     expect(out[0].evidence[0].source_url).toBe("https://defillama.com/protocol/new");
   });
+  it("treats chains and categories as 'any of', and ignores broad words like DeFi", () => {
+    const data = [
+      { name: "SolDex", chains: ["Solana"], category: "Dexs", listedAt: s - 5 * 86400 },
+      { name: "EthRwa", chains: ["Ethereum"], category: "RWA", listedAt: s - 5 * 86400 },
+      { name: "EthDex", chains: ["Ethereum"], category: "Dexs", listedAt: s - 5 * 86400 },
+    ];
+    expect(filterNewProtocols(data, { days: 30, chains: ["Solana"], categories: ["DeFi", "RWA"], now: NOW }).map((c) => c.name).sort()).toEqual(["EthRwa", "SolDex"]);
+    expect(filterNewProtocols(data, { days: 30, categories: ["DeFi"], now: NOW })).toHaveLength(3);
+  });
   it("turns raises into dated funding evidence with expiry", () => {
     const out = filterRaises({ raises: [{ date: s - 10 * 86400, name: "Raiser", round: "Seed", amount: 3, chains: ["Solana"], leadInvestors: ["VC"] }, { date: s - 400 * 86400, name: "Ancient" }] }, { days: 90, now: NOW });
     expect(out).toHaveLength(1);
     expect(out[0].evidence[0].title).toBe("Seed round of $3M");
     expect(out[0].evidence[0].expires_at).toBeInstanceOf(Date);
+  });
+});
+
+describe("discovery search queries", () => {
+  it("builds short queries per topic and skips broad words", () => {
+    const q = buildDiscoveryQueries({ chains: ["Solana"], categories: ["DeFi", "RWA"], stages: [], keywords: ["video creators", "content strategists"], services: [] });
+    const text = q.map((x) => x.query).join(" | ");
+    expect(text).toContain("new Solana crypto project launch");
+    expect(text).toContain("new RWA crypto project launch");
+    expect(text).not.toContain("new DeFi");
+    expect(text).not.toContain("content strategists");
+    const three = buildDiscoveryQueries({ chains: ["Solana", "Base"], categories: ["RWA"], stages: [], keywords: [], services: [] }).slice(0, 6);
+    expect(three.some((x) => !x.news && /hiring/.test(x.query))).toBe(true);
+  });
+  it("falls back to Web3 when no topic is given", () => {
+    expect(buildDiscoveryQueries({ chains: [], categories: [], stages: [], keywords: [], services: [] })[0].query).toBe("new Web3 crypto project launch");
   });
 });
 

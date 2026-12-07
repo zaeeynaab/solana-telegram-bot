@@ -12,7 +12,7 @@ export const metadata = { title: "Discover Projects" };
 
 const SOURCE_INFO = [
   { id: "defillama_listing", label: "DefiLlama new listings", note: "Free, no key. Protocols recently added to DefiLlama." },
-  { id: "defillama_raise", label: "DefiLlama funding rounds", note: "Free, no key. Projects that recently raised." },
+  { id: "defillama_raise", label: "DefiLlama funding rounds", note: "DefiLlama now charges for this data, so it usually fails without their paid plan. Off by default. Web search still finds funding news." },
   { id: "web_search", label: "Web search (announcements, TGEs, hiring posts, public X posts)", note: "Needs Tavily or Brave plus an AI provider." },
   { id: "job_boards", label: "Web3 job boards (RSS)", note: "Free. Companies hiring content, video, marketing or community roles." },
 ];
@@ -58,7 +58,7 @@ export default async function DiscoverPage({ searchParams }: { searchParams: SP 
                   const unavailable = s.id === "web_search" && (!d.hasSearch || !d.hasAi);
                   return (
                     <label key={s.id} className={`flex gap-2 rounded-lg border p-2.5 text-sm ${unavailable ? "border-slate-100 bg-slate-50 text-slate-400" : "border-slate-200"}`}>
-                      <input type="checkbox" name="sources" value={s.id} defaultChecked={!unavailable} disabled={unavailable} className="mt-0.5" />
+                      <input type="checkbox" name="sources" value={s.id} defaultChecked={!unavailable && s.id !== "defillama_raise"} disabled={unavailable} className="mt-0.5" />
                       <span><span className="font-medium">{s.label}</span><span className="block text-xs">{unavailable ? <>Pending configuration: <Link href="/integrations" className="text-brand-700 underline">connect search and AI</Link></> : s.note}</span></span>
                     </label>
                   );
