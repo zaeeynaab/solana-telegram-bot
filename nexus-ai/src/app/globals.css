@@ -17,6 +17,9 @@ html { -webkit-text-size-adjust: 100%; }
 body { @apply bg-slate-50 text-slate-900 antialiased; }
 /* Let grid columns shrink on small screens, so wide tables scroll and long links wrap instead of widening the page. */
 .grid > * { min-width: 0; }
+/* Long links and words wrap instead of pushing the page wider than the screen. */
+main { overflow-wrap: break-word; }
+main a { overflow-wrap: anywhere; }
 @layer components {
   .input { @apply w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm shadow-sm outline-none transition focus:border-brand-500 focus:ring-2 focus:ring-brand-200 disabled:bg-slate-100; }
   .label { @apply mb-1 block text-xs font-medium text-slate-600; }

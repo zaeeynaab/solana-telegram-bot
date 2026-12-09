@@ -45,6 +45,12 @@ describe("scoring", () => {
     expect(r.factors.find((f) => f.key === "contact_availability")!.reason).toMatch(/No public business contact/);
   });
 
+  it("needs every word of a multi-word interest (no match on 'assets' alone)", () => {
+    const r = computeScore({ project: { name: "Luck Games", chains: ["BSC"], category: "Gaming", description: "Play games and win digital assets. Real rewards, world-class fun" }, evidence: [], signals: null, ai: null, contacts: [], profile: { ...profile, interests: ["Real World Assets", "Solana", "Prediction markets"] }, now: NOW }, thresholds);
+    expect(r.factors[0].reason).not.toMatch(/Real World Assets|Solana|Prediction/);
+    const rwa = computeScore({ project: { name: "Ondo", chains: ["Ethereum"], category: "RWA", description: "Tokenized treasuries" }, evidence: [], signals: null, ai: null, contacts: [], profile: { ...profile, interests: ["Real World Assets"] }, now: NOW }, thresholds);
+    expect(rwa.factors[0].reason).toMatch(/Real World Assets/);
+  });
   it("respects custom weights (a zero weight contributes nothing)", () => {
     const r = computeScore({ project: { name: "X", chains: ["Solana"], category: null, description: "" }, evidence: [], signals: null, ai: null, contacts: [], profile, now: NOW },
       { scoring_weights: { relevance: 0 }, priority_thresholds: thresholds.priority_thresholds });

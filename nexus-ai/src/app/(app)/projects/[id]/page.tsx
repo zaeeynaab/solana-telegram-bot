@@ -66,7 +66,7 @@ export default async function ProjectPage({ params, searchParams }: { params: Pr
                     <div key={f.key} className="grid gap-1 py-2 sm:grid-cols-[180px_1fr]">
                       <dt className="text-xs font-medium text-slate-500">{FIELD_LABELS[f.key] ?? f.key}</dt>
                       <dd>
-                        <div className="flex items-start gap-2"><Badge tone={STATUS_FIELD_TONE[f.status]}>{f.status}</Badge><span className="text-slate-800">{f.value}</span></div>
+                        <div className="flex items-start gap-2"><span className="shrink-0"><Badge tone={STATUS_FIELD_TONE[f.status]}>{f.status}</Badge></span><span className="min-w-0 text-slate-800">{f.value}</span></div>
                         {f.sources.length > 0 && <div className="mt-1 flex flex-wrap gap-x-3 text-xs">{f.sources.map((s) => <ExternalLink key={s} href={s}>{new URL(s).hostname}</ExternalLink>)}</div>}
                       </dd>
                     </div>
@@ -142,7 +142,7 @@ export default async function ProjectPage({ params, searchParams }: { params: Pr
                   const expired = e.expires_at && new Date(e.expires_at) < new Date();
                   return (
                     <li key={e.id} className={expired ? "opacity-50" : ""}>
-                      <div className="flex items-center gap-2"><Badge tone="violet">{e.kind}</Badge>{expired && <Badge tone="red">expired</Badge>}<span className="text-xs text-slate-500">{e.published_at ? fmtDate(e.published_at, false) : "date unknown"}</span></div>
+                      <div className="flex flex-wrap items-center gap-2"><Badge tone="violet">{e.kind}</Badge>{expired && <Badge tone="red">expired</Badge>}<span className="text-xs text-slate-500">{e.published_at ? fmtDate(e.published_at, false) : "date unknown"}</span></div>
                       <p className="mt-0.5 font-medium text-slate-800">{e.title}</p>
                       {e.summary && <p className="line-clamp-3 text-xs text-slate-600">{e.summary}</p>}
                       {e.source_url && <ExternalLink href={e.source_url}>{e.source_name || "source"}</ExternalLink>}

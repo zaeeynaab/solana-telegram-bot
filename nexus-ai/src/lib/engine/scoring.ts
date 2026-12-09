@@ -39,9 +39,15 @@ export function computeScore(input: ScoreInput, settings: Pick<Settings, "scorin
 
   // 1. Relevance
   const hay = `${input.project.chains.join(" ")} ${input.project.category ?? ""} ${input.project.description}`.toLowerCase();
+  const FILLER = ["early", "stage", "newly", "launched", "projects", "project", "startups", "crypto", "web3", "ecosystem", "protocols", "protocol", "platforms", "apps", "the", "and"];
   const matched = input.profile.interests.filter((i) => {
-    const words = i.toLowerCase().replace(/\(.*\)/, "").split(/[\s/,-]+/).filter((w) => w.length > 2 && !["early", "stage", "newly", "launched", "projects", "startups", "crypto", "web3"].includes(w));
-    return words.some((w) => hay.includes(w)) || (i.toLowerCase().includes("real world") && /\brwa\b/.test(hay));
+    const words = i.toLowerCase().replace(/\(.*\)/, "").split(/[\s/,-]+/).map((w) => w.replace(/[^a-z0-9]/g, "")).filter((w) => w.length > 2 && !FILLER.includes(w));
+    // The interest must appear as a phrase ("Real World Assets" must not match on "assets" alone).
+    const phrase = words.length > 0 && new RegExp(`\\b${words.map((w) => w.replace(/s$/, "")).join("s?[\\s-]+")}s?\\b`).test(hay);
+    return phrase
+      || (i.toLowerCase().includes("real world") && /\brwa\b/.test(hay))
+      || (i.toLowerCase().includes("tokeni") && /tokeni[sz]/.test(hay))
+      || (i.toLowerCase().includes("infrastructure") && /\binfra(structure)?\b/.test(hay));
   });
   if (input.ai?.relevance != null) {
     add("relevance", input.ai.relevance / 100, `${input.ai.relevance_reason ?? "AI relevance rating from research."}${matched.length ? ` Matches your interests: ${matched.join(", ")}.` : ""}`);
