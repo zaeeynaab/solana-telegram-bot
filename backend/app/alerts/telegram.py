@@ -93,28 +93,7 @@ def passes(rule: AlertRule, ev: ActivityEvent) -> bool:
     return True
 
 
-def format_message(s: Session, ev: ActivityEvent) -> str:
-    title = ALERT_TYPES.get(ev.event_type, {}).get("description", ev.event_type)
-    lines = [f"<b>{html.escape(title)}</b>", html.escape(ev.reason)]
-    if ev.mint:
-        tok = s.get(Token, ev.mint)
-        name = f"{tok.symbol or ''} {tok.name or ''}".strip() if tok else ""
-        lines.append(f"Token: {html.escape(name)} <code>{ev.mint}</code>")
-    if ev.narrative_id:
-        nar = s.get(Narrative, ev.narrative_id)
-        if nar:
-            lines.append(f"Narrative: {html.escape(nar.name)}")
-    for w in ev.wallets[:5]:
-        lines.append(f"Wallet: <code>{w}</code>")
-    sig = (ev.details or {}).get("signature")
-    if sig:
-        lines.append(f'<a href="https://solscan.io/tx/{html.escape(str(sig))}">View transaction</a>')
-    src = {"tracked_wallet_buy": "Helius", "tracked_wallet_sell": "Helius",
-           "wallet_cluster": "Solana Tracker + Helius"}.get(ev.event_type)
-    if ev.event_type == "new_smart_wallet" and (ev.details or {}).get("source") == "solanatracker":
-        src = "Solana Tracker"
-    lines.append(f"Time: {ev.occurred_at:%Y-%m-%d %H:%M} UTC · Source: {src or 'CORESIGHT'}")
-    return "\n".join(lines)
+from .format import format_message  # noqa: E402  (plain-language alert texts)
 
 
 async def send_telegram(text: str, *, transport: httpx.AsyncBaseTransport | None = None) -> None:

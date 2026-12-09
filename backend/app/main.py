@@ -11,6 +11,7 @@ from fastapi.staticfiles import StaticFiles
 from . import db, services
 from .alerts.telegram import ensure_rules
 from .api.routes import router
+from .api.webhooks import router as webhook_router
 from .config import get_settings
 from .engines.narratives import seed_narratives
 
@@ -42,6 +43,7 @@ def create_app() -> FastAPI:
     app.add_middleware(CORSMiddleware, allow_origins=[o.strip() for o in get_settings().cors_origins.split(",") if o.strip()],
                        allow_methods=["*"], allow_headers=["*"])
     app.include_router(router)
+    app.include_router(webhook_router)
     dist = os.path.abspath(FRONTEND_DIST)
     if os.path.isdir(dist):  # serve the built dashboard from the same origin
         app.mount("/assets", StaticFiles(directory=os.path.join(dist, "assets")), name="assets")

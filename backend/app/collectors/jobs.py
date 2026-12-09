@@ -42,6 +42,7 @@ class JobResult:
     new: int = 0
     message: str = ""
     skipped: bool = False
+    requests: int | None = None  # set by jobs that use another provider's client
 
 
 async def run_job(name: str, client: CoresightClient, fn: Callable[[CoresightClient], Awaitable[JobResult]]) -> dict:
@@ -81,13 +82,13 @@ async def run_job(name: str, client: CoresightClient, fn: Callable[[CoresightCli
             job = s.get(CollectionJob, job_id)
             job.status = status
             job.finished_at = utcnow()
-            job.requests_made = client.state.requests_made - before
+            job.requests_made = res.requests if res.requests is not None else client.state.requests_made - before
             job.records_fetched = res.fetched
             job.records_new = res.new
             job.message = msg[:2000]
             s.commit()
         return {"job": name, "status": status, "message": msg, "fetched": res.fetched, "new": res.new,
-                "requests": client.state.requests_made - before}
+                "requests": res.requests if res.requests is not None else client.state.requests_made - before}
 
 
 # ------------------------------------------------------------------ helpers

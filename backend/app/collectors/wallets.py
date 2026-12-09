@@ -251,6 +251,7 @@ async def discover_wallets(_client=None, *, st_client: SolanaTrackerClient | Non
     if c is None:
         return JobResult(skipped=True, message="SOLANATRACKER_API_KEY not configured; no request made")
     res = JobResult()
+    start_requests = c.requests_made
     now = utcnow()
     with db.SessionLocal() as s:
         cfg = discovery_settings(s)
@@ -286,6 +287,7 @@ async def discover_wallets(_client=None, *, st_client: SolanaTrackerClient | Non
         res.message = f"stopped: {e.message}"
         return res
     finally:
+        res.requests = c.requests_made - start_requests
         if st_client is None:
             await c.aclose()
     res.message = f"scanned {len(mints)} tokens; {res.fetched} profitable traders, {res.new} new wallets"
@@ -297,6 +299,7 @@ async def refresh_wallet_pnl(_client=None, *, st_client: SolanaTrackerClient | N
     if c is None:
         return JobResult(skipped=True, message="SOLANATRACKER_API_KEY not configured; no request made")
     res = JobResult()
+    start_requests = c.requests_made
     now = utcnow()
     with db.SessionLocal() as s:
         cfg = discovery_settings(s)
@@ -330,6 +333,7 @@ async def refresh_wallet_pnl(_client=None, *, st_client: SolanaTrackerClient | N
         res.message = f"stopped: {e.message}"
         return res
     finally:
+        res.requests = c.requests_made - start_requests
         if st_client is None:
             await c.aclose()
     res.message = f"refreshed PnL for {res.fetched} wallets"
@@ -347,6 +351,7 @@ async def poll_wallet_trades(_client=None, *, helius_client: HeliusClient | None
         return JobResult(skipped=True, message="HELIUS_API_KEY not configured; no request made")
     st = get_settings()
     res = JobResult()
+    start_requests = c.requests_made
     per_run = wallets_per_run(st.helius_monthly_request_budget, st.wallet_poll_interval_minutes)
     with db.SessionLocal() as s:
         followed = [w.address for w in s.scalars(select(TrackedWallet).where(TrackedWallet.following.is_(True)))]
@@ -390,6 +395,7 @@ async def poll_wallet_trades(_client=None, *, helius_client: HeliusClient | None
     except BudgetExceeded as e:
         res.message = f"stopped: {e.message}"
     finally:
+        res.requests = c.requests_made - start_requests
         if helius_client is None:
             await c.aclose()
     if touched:

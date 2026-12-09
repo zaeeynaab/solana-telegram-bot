@@ -454,3 +454,18 @@ class ClusterParticipant(Base):
     entry_source: Mapped[str] = mapped_column(String(32))  # solanatracker | helius
     realized_pnl: Mapped[float | None] = mapped_column(Float)
     win_rate: Mapped[float | None] = mapped_column(Float)
+
+
+class WebhookDelivery(Base):
+    """Every CORESIGHT webhook event received (for de-duplication and auditing)."""
+
+    __tablename__ = "webhook_deliveries"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    event_id: Mapped[str] = mapped_column(String(128), unique=True)
+    event_type: Mapped[str] = mapped_column(String(48))
+    delivery_id: Mapped[str | None] = mapped_column(String(128))
+    attempt: Mapped[int | None] = mapped_column(Integer)
+    test: Mapped[bool] = mapped_column(Boolean, default=False)
+    status: Mapped[str] = mapped_column(String(16))  # processed | ignored
+    mint: Mapped[str | None] = mapped_column(String(64))
+    received_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow, index=True)

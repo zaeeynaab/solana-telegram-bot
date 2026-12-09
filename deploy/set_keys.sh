@@ -19,10 +19,11 @@ echo "  3) Telegram chat id         ($(status TELEGRAM_CHAT_ID))"
 echo "  4) Helius API key           ($(status HELIUS_API_KEY))"
 echo "  5) Solana Tracker API key   ($(status SOLANATRACKER_API_KEY))"
 echo "  6) Dashboard password"
+echo "  7) CORESIGHT webhook secret ($(status CORESIGHT_WEBHOOK_SECRET))"
 read -r -p "Type a number and press Enter: " choice </dev/tty
 case "$choice" in
   1) var=CORESIGHT_API_KEY ;; 2) var=TELEGRAM_BOT_TOKEN ;; 3) var=TELEGRAM_CHAT_ID ;;
-  4) var=HELIUS_API_KEY ;; 5) var=SOLANATRACKER_API_KEY ;;
+  4) var=HELIUS_API_KEY ;; 5) var=SOLANATRACKER_API_KEY ;; 7) var=CORESIGHT_WEBHOOK_SECRET ;;
   6) read -r -s -p "New dashboard password (min 8 characters): " p </dev/tty; echo
      [ "${#p}" -ge 8 ] || { echo "Too short. Nothing changed."; exit 1; }
      caddy hash-password --plaintext "$p" > /etc/caddy/.nr_auth; unset p; chmod 600 /etc/caddy/.nr_auth

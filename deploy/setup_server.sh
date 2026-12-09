@@ -90,7 +90,7 @@ set_env() { # set_env NAME VALUE  (replaces any existing line; value never echoe
 optional_key() { # optional_key NAME "description"
   if ! grep -q "^$1=..*" "$ENV_FILE"; then
     local v=""; read -r -s -p "$2 (press Enter to skip): " v </dev/tty || true; echo
-    [ -n "$v" ] && set_env "$1" "$v"
+    if [ -n "$v" ]; then set_env "$1" "$v"; fi
   fi
 }
 say "Optional wallet tracking keys"
@@ -152,14 +152,28 @@ HASH="$(cat /etc/caddy/.nr_auth)"
 cat > /etc/caddy/Caddyfile <<EOF
 $HOST {
 	encode gzip
-	basic_auth {
-		admin $HASH
+	# CORESIGHT webhooks: no dashboard password here; the app verifies CORESIGHT's HMAC signature
+	handle /hooks/* {
+		reverse_proxy 127.0.0.1:8000
 	}
-	reverse_proxy 127.0.0.1:8000
+	handle {
+		basic_auth {
+			admin $HASH
+		}
+		reverse_proxy 127.0.0.1:8000
+	}
 }
 EOF
 systemctl enable -q caddy
 systemctl restart caddy
+
+grep -q "^PUBLIC_BASE_URL=" "$ENV_FILE" || set_env PUBLIC_BASE_URL "https://$HOST"
+grep -q "^ALERT_TIMEZONE=" "$ENV_FILE" || set_env ALERT_TIMEZONE "Africa/Lagos"
+say "Optional: CORESIGHT webhook (calls pushed to this server instantly)"
+echo "Webhook URL to add on your CORESIGHT API dashboard: https://$HOST/hooks/coresight"
+optional_key CORESIGHT_WEBHOOK_SECRET "CORESIGHT webhook secret (starts with whsec_)"
+chown "$APP_USER:$APP_USER" "$ENV_FILE"; chmod 600 "$ENV_FILE"
+systemctl restart narrative-radar
 
 say "Opening the firewall for SSH and HTTPS only"
 ufw allow OpenSSH >/dev/null
@@ -184,6 +198,8 @@ cat <<EOF
  It now collects 30 days of CORESIGHT history, then checks every
  15 minutes. Telegram alerts arrive even when your phone is off.
 
+ Webhook URL:    https://$HOST/hooks/coresight
+ Change keys:    sudo bash $APP_DIR/deploy/set_keys.sh
  Update later:   sudo bash $APP_DIR/deploy/update.sh
  Status / logs:  systemctl status narrative-radar
                  journalctl -u narrative-radar -f

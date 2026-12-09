@@ -9,6 +9,7 @@ type Status = {
   coresight: { plan: string | null; delay_minutes: number | null; api_version: string | null; rate_limit: number | null; rate_remaining: number | null; requests_this_month: number; smart_wallets: any; backfill_completed_at: string | null };
   telegram_configured: boolean;
   providers?: Record<string, { configured: boolean; requests_this_month: number; monthly_budget: number; note: string }>;
+  webhook?: { configured: boolean; url: string | null; last: { type: string; test: boolean; status: string; at: string } | null; received_total: number };
   jobs: Record<string, { status: string; started_at: string; finished_at: string | null; message: string | null; requests: number }>;
   intervals_minutes: Record<string, number>;
   scheduler_running: boolean;
@@ -64,6 +65,9 @@ export default function Settings() {
       <div className="page-h"><div><h1>Settings</h1><p className="muted">Data collection, API usage, thresholds and exports.</p></div></div>
       <ErrorBox error={err || status.error} />
       {info && <Notice>{info}</Notice>}
+      {st?.webhook && !st.webhook.configured && st.webhook.url && (
+        <Notice>Faster alerts: add this webhook URL on your CORESIGHT API dashboard, then save its secret with <code>sudo bash /opt/narrative-radar/deploy/set_keys.sh</code> (option 7): <code>{st.webhook.url}</code></Notice>
+      )}
       {st && (
         <>
           {st.data.auth_ok === false && <Notice kind="error">CORESIGHT rejected the API key ({st.data.auth_error}). Add a valid key to the backend environment (see README → Configuration).</Notice>}
@@ -74,6 +78,10 @@ export default function Settings() {
             <Stat label="Rate limit remaining" value={st.coresight.rate_remaining !== null ? `${st.coresight.rate_remaining} / ${st.coresight.rate_limit}` : "—"} />
             <Stat label="Backfill" value={st.coresight.backfill_completed_at ? ago(st.coresight.backfill_completed_at) : "not yet"} />
             <Stat label="Telegram" value={st.telegram_configured ? "configured" : "not configured"} />
+            {st.webhook && (
+              <Stat label="CORESIGHT webhook" hint={st.webhook.url ?? ""}
+                value={!st.webhook.configured ? "not set up" : st.webhook.last ? `last ${ago(st.webhook.last.at)}` : "waiting for first call"} />
+            )}
             {st.providers && Object.entries(st.providers).map(([k, p]) => (
               <Stat key={k} label={`${k === "helius" ? "Helius" : "Solana Tracker"} requests this month`} hint={p.note}
                 value={p.configured ? `${num(p.requests_this_month, 0)} / ${num(p.monthly_budget, 0)}` : "not configured"} />

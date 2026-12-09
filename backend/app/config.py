@@ -14,6 +14,8 @@ class Settings(BaseSettings):
     coresight_timeout_seconds: float = 20.0
     coresight_max_retries: int = 3
     coresight_cache_ttl_seconds: int = 60
+    # Webhook signing secret from the CORESIGHT API dashboard (starts with whsec_). Empty = webhook disabled.
+    coresight_webhook_secret: str = ""
 
     # Wallet data providers (optional). Free plans: Helius 1M credits/month (10 per history request);
     # Solana Tracker 2,500 requests/month. Budgets below keep usage under those limits.
@@ -23,6 +25,10 @@ class Settings(BaseSettings):
     solanatracker_api_key: str = ""
     solanatracker_base_url: str = "https://data.solanatracker.io"
     solanatracker_monthly_request_budget: int = 2300
+
+    # Alert presentation
+    alert_timezone: str = "Africa/Lagos"
+    public_base_url: str = ""  # e.g. https://51-68-178-66.sslip.io, used for dashboard links in alerts
 
     telegram_bot_token: str = ""
     telegram_chat_id: str = ""
