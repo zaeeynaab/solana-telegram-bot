@@ -5,6 +5,7 @@ import logging
 from datetime import datetime, timedelta
 
 from apscheduler.schedulers.asyncio import AsyncIOScheduler
+from apscheduler.triggers.cron import CronTrigger
 
 from . import db
 from .alerts.telegram import dispatch
@@ -69,6 +70,25 @@ async def run_named(name: str) -> dict:
     return await run_job(name, get_client(), ALL_JOBS[name])
 
 
+def _alert_tz():
+    try:
+        from zoneinfo import ZoneInfo
+
+        return ZoneInfo(get_settings().alert_timezone)
+    except Exception:
+        return "UTC"
+
+
+async def run_backup() -> dict:
+    from .backup import send_backup
+
+    try:
+        return await send_backup()
+    except Exception as e:  # never break the scheduler
+        log.exception("weekly backup failed")
+        return {"ok": False, "message": str(e)}
+
+
 async def run_alerts() -> dict:
     with db.SessionLocal() as s:
         return await dispatch(s)
@@ -86,6 +106,7 @@ def start_scheduler() -> None:
         first += timedelta(seconds=20)
     st = get_settings()
     scheduler.add_job(run_alerts, "interval", minutes=st.alerts_interval_minutes, id="alerts")
+    scheduler.add_job(run_backup, CronTrigger(day_of_week="sun", hour=9, minute=0, timezone=_alert_tz()), id="weekly_backup")
     # wallet intelligence: jobs skip themselves (no request) when their provider key is not configured
     scheduler.add_job(run_named, "interval", minutes=st.wallet_poll_interval_minutes, args=["poll_wallet_trades"],
                       id="poll_wallet_trades", next_run_time=first + timedelta(seconds=20))

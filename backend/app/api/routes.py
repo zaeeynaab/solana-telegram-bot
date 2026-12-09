@@ -138,6 +138,7 @@ def status(s: Session = S):
             "backfill_completed_at": get_setting(s, "calls_backfill_completed_at"),
         },
         "telegram_configured": telegram_configured(),
+        "last_backup": get_setting(s, "last_backup"),
         "providers": services.providers_status(),
         "webhook": {"configured": bool(get_settings().coresight_webhook_secret),
                     "url": (get_settings().public_base_url.rstrip("/") + "/hooks/coresight") if get_settings().public_base_url else None,
@@ -839,6 +840,32 @@ async def alert_dispatch():
 
 
 # ------------------------------------------------------------------ collection / ops
+@router.post("/backup/run")
+async def backup_run():
+    r = await services.run_backup()
+    if not r.get("ok"):
+        raise HTTPException(502, r.get("message") or "backup failed")
+    return r
+
+
+@router.get("/backup/download")
+def backup_download():
+    import os
+    import shutil
+
+    from fastapi.responses import FileResponse
+    from starlette.background import BackgroundTask
+
+    from ..backup import download_backup_file
+
+    try:
+        path = download_backup_file()
+    except RuntimeError as e:
+        raise HTTPException(400, str(e))
+    return FileResponse(path, media_type="application/gzip", filename=os.path.basename(path),
+                        background=BackgroundTask(shutil.rmtree, os.path.dirname(path), True))
+
+
 @router.get("/jobs")
 def jobs(limit: int = Query(50, le=500), s: Session = S):
     return [{"id": j.id, "job_name": j.job_name, "status": j.status, "started_at": iso(j.started_at),

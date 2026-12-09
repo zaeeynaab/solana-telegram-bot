@@ -9,6 +9,7 @@ type Status = {
   coresight: { plan: string | null; delay_minutes: number | null; api_version: string | null; rate_limit: number | null; rate_remaining: number | null; requests_this_month: number; smart_wallets: any; backfill_completed_at: string | null };
   telegram_configured: boolean;
   providers?: Record<string, { configured: boolean; requests_this_month: number; monthly_budget: number; note: string }>;
+  last_backup?: { ok: boolean; message: string; size_bytes?: number; at: string } | null;
   webhook?: { configured: boolean; url: string | null; last: { type: string; test: boolean; status: string; at: string } | null; received_total: number };
   jobs: Record<string, { status: string; started_at: string; finished_at: string | null; message: string | null; requests: number }>;
   intervals_minutes: Record<string, number>;
@@ -142,8 +143,21 @@ export default function Settings() {
             </>
           )}
         </Card>
-        <Card title="Export stored data">
-          <p className="muted">Everything collected stays available after CORESIGHT access ends.</p>
+        <Card title="Backups & export">
+          <p>
+            A full backup is sent to your Telegram bot chat every <b>Sunday at 9:00 AM</b>.{" "}
+            {st?.last_backup ? <>Last backup: <span className={st.last_backup.ok ? "pos" : "neg"}>{st.last_backup.ok ? "sent" : "failed"}</span> {ago(st.last_backup.at)}{st.last_backup.ok ? "" : ` (${st.last_backup.message})`}.</> : "No backup sent yet."}
+          </p>
+          <div className="row" style={{ marginBottom: 12 }}>
+            <button disabled={running !== null} onClick={async () => {
+              setRunning("backup");
+              try { const r = await api.post<any>("/backup/run"); setInfo(`Backup sent to Telegram (${(r.size_bytes / 1e6).toFixed(1)} MB).`); setErr(null); }
+              catch (e: any) { setErr(e.message); }
+              setRunning(null); status.reload();
+            }}>{running === "backup" ? "Sending…" : "Send backup to Telegram now"}</button>
+            <a href="/api/backup/download"><button>Download backup</button></a>
+          </div>
+          <p className="muted">Exports below are for spreadsheets; the backup file restores everything. Keys and passwords are never included.</p>
           <div className="table-wrap"><table><tbody>{DATASETS.map((d) => (
             <tr key={d}><td className="mono">{d}</td><td><a href={`/api/export/${d}.csv`}>CSV</a></td><td><a href={`/api/export/${d}.json`}>JSON</a></td></tr>
           ))}</tbody></table></div>

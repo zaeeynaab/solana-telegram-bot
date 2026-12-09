@@ -67,6 +67,15 @@ All configuration is via environment variables (or `backend/.env`); see [.env.ex
   use that chat's id. Then enable rules on the Alerts page and press **Send test message**.
 * **`DATABASE_URL`**: SQLite by default. PostgreSQL works by changing the URL (and installing a driver such as `psycopg`).
 
+## Backups
+
+Every Sunday at 9:00 AM (ALERT_TIMEZONE, default Africa/Lagos) the app sends a gzip-compressed copy of its SQLite
+database to the main Telegram chat (never the wallet group). Settings also has "Send backup to Telegram now" and
+"Download backup". The backup contains collected data and settings only; API keys and passwords stay in `.env`.
+
+Restore on a server: copy the file over, then
+`sudo systemctl stop narrative-radar && gunzip -c FILE.db.gz > /opt/narrative-radar/backend/data/narrative_radar.db && sudo chown narrative:narrative /opt/narrative-radar/backend/data/narrative_radar.db && sudo systemctl start narrative-radar`.
+
 ## Tests
 
 ```bash
