@@ -109,19 +109,27 @@ async function callAnthropic(cfg: Extract<AiConfig, { provider: "anthropic" }>, 
 
 async function callOpenAiCompat(cfg: Extract<AiConfig, { provider: "openai_compat" }>, req: AiJsonRequest<z.ZodType>) {
   const schemaText = JSON.stringify(toStrictSchema(req.schema));
-  const res = await fetch(`${cfg.baseUrl.replace(/\/$/, "")}/chat/completions`, {
-    method: "POST",
-    headers: { "content-type": "application/json", ...(cfg.apiKey ? { authorization: `Bearer ${cfg.apiKey}` } : {}) },
-    body: JSON.stringify({
-      model: cfg.model,
-      response_format: { type: "json_object" },
-      messages: [
-        { role: "system", content: `${req.system}\n\nRespond with a single JSON object that matches this JSON Schema exactly:\n${schemaText}` },
-        { role: "user", content: req.prompt },
-      ],
-    }),
-    signal: AbortSignal.timeout(180_000),
-  });
+  // Free tiers (e.g. Gemini) often answer 429 "too many requests" or 503 "overloaded": wait and try again.
+  let res!: Response;
+  for (let attempt = 1; ; attempt++) {
+    res = await fetch(`${cfg.baseUrl.replace(/\/$/, "")}/chat/completions`, {
+      method: "POST",
+      headers: { "content-type": "application/json", ...(cfg.apiKey ? { authorization: `Bearer ${cfg.apiKey}` } : {}) },
+      body: JSON.stringify({
+        model: cfg.model,
+        response_format: { type: "json_object" },
+        messages: [
+          { role: "system", content: `${req.system}\n\nRespond with a single JSON object that matches this JSON Schema exactly:\n${schemaText}` },
+          { role: "user", content: req.prompt },
+        ],
+      }),
+      signal: AbortSignal.timeout(180_000),
+    });
+    if (res.ok || ![429, 500, 502, 503, 504].includes(res.status) || attempt >= 4) break;
+    const retryAfter = Number(res.headers.get("retry-after"));
+    await res.body?.cancel();
+    await new Promise((r) => setTimeout(r, Math.min(90, Number.isFinite(retryAfter) && retryAfter > 0 ? retryAfter : 10 * 3 ** (attempt - 1)) * 1000));
+  }
   if (!res.ok) throw new Error(`AI provider error ${res.status}: ${(await res.text()).slice(0, 300)}`);
   const data = (await res.json()) as { choices: { message: { content: string } }[]; usage?: { prompt_tokens?: number; completion_tokens?: number } };
   return {

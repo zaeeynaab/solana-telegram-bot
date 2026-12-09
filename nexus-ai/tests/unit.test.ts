@@ -13,6 +13,7 @@ import { buildMime } from "@/lib/channels/gmail";
 import { encryptJson, decryptJson } from "@/lib/crypto";
 import { inSendWindow } from "@/lib/time";
 import { isValidCron, nextRun } from "@/lib/cron";
+import { isTransientError } from "@/lib/tasks";
 
 const NOW = Date.parse("2026-12-01T12:00:00Z");
 const day = 86400_000;
@@ -240,5 +241,15 @@ describe("crypto, time and cron", () => {
     expect(isValidCron("0 7 * * *")).toBe(true);
     expect(isValidCron("nonsense")).toBe(false);
     expect(nextRun("0 7 * * *", undefined, new Date("2026-12-01T05:00:00Z")).toISOString()).toBe("2026-12-01T06:00:00.000Z");
+  });
+});
+
+describe("retry decisions", () => {
+  it("treats busy or rate-limited services as temporary", () => {
+    expect(isTransientError('AI provider error 503: {"error":{"message":"The model is overloaded"}}')).toBe(true);
+    expect(isTransientError("AI provider error 429: Resource exhausted")).toBe(true);
+    expect(isTransientError("fetch failed")).toBe(true);
+    expect(isTransientError("AI provider error 404: model not found")).toBe(false);
+    expect(isTransientError("Project not found")).toBe(false);
   });
 });

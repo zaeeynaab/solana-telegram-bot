@@ -183,9 +183,11 @@ export async function runNextTask(workerId: string): Promise<boolean> {
     await sql`update tasks set status = 'succeeded', progress = 100, result = ${sql.json((result ?? {}) as never)}, error = null, finished_at = now() where id = ${task.id}`;
   } catch (e) {
     const err = e as Error & { final?: boolean };
-    const retry = !err.final && !NON_RETRYABLE.some((c) => err instanceof c) && task.attempts < task.max_attempts;
+    // Busy or rate-limited services get more, slower retries than other errors.
+    const transient = isTransientError(err.message);
+    const retry = !err.final && !NON_RETRYABLE.some((c) => err instanceof c) && task.attempts < (transient ? Math.max(task.max_attempts, 5) : task.max_attempts);
     await sql`update tasks set status = ${retry ? "queued" : "failed"}, error = ${err.message.slice(0, 1000)}, locked_at = null,
-      run_after = now() + make_interval(mins => ${retry ? 2 * task.attempts : 0}), finished_at = ${retry ? null : new Date()} where id = ${task.id}`;
+      run_after = now() + make_interval(mins => ${retry ? (transient ? 5 : 2) * task.attempts : 0}), finished_at = ${retry ? null : new Date()} where id = ${task.id}`;
     if (!retry) await withUser(task.user_id, (tx) => logActivity(tx, task.user_id, "worker", "task_failed", { entityType: "task", entityId: task.id, details: { type: task.type, error: err.message.slice(0, 300) } }));
   }
   if (task.command_id) await finishCommandIfDone(task.command_id);
@@ -215,8 +217,14 @@ async function finishCommandIfDone(commandId: string) {
     const counts = (r.result?.counts as Record<string, number>) ?? {}, stats = (r.result?.stats as Record<string, number>) ?? {};
     return Object.entries(counts).map(([k, v]) => `${SOURCE_NAMES[k] ?? k} ${v}${k === "web_search" && stats.web_results != null ? ` (from ${stats.web_results} search results)` : ""}`).join(", ");
   }).filter(Boolean);
-  const summary = `${parts.join(", ") || "Finished"}.${found.length ? ` Candidates found: ${found.join("; ")}.` : ""}${discoverErrors.length ? ` Source issues: ${discoverErrors.join("; ")}` : ""}`;
+  const busy = rows.some((r) => r.status === "failed" && isTransientError(r.error ?? ""));
+  const hint = busy ? " Some steps failed because the AI service was busy or over its free limit. Retry them later from Project Research (tick the projects, then Research)." : "";
+  const summary = `${parts.join(", ") || "Finished"}.${hint}${found.length ? ` Candidates found: ${found.join("; ")}.` : ""}${discoverErrors.length ? ` Source issues: ${discoverErrors.join("; ")}` : ""}`;
   await sql`update commands set status = ${failed && !parts.slice(0, 3).some(Boolean) ? "failed" : "completed"}, summary = ${summary}, finished_at = now() where id = ${commandId}`;
+}
+
+export function isTransientError(message: string) {
+  return /error (429|500|502|503|504)\b|rate limit|too many requests|overloaded|unavailable|timed? ?out|fetch failed|ECONNRESET/i.test(message);
 }
 
 /** Re-queue tasks whose worker died mid-run. */
