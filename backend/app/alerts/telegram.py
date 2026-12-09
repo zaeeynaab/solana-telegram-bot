@@ -93,18 +93,31 @@ def passes(rule: AlertRule, ev: ActivityEvent) -> bool:
     return True
 
 
-from .format import format_message  # noqa: E402  (plain-language alert texts)
+from .format import format_message, format_trades  # noqa: E402  (plain-language alert texts)
 
 
-async def send_telegram(text: str, *, transport: httpx.AsyncBaseTransport | None = None) -> None:
+WALLET_EVENT_TYPES = {"tracked_wallet_buy", "tracked_wallet_sell", "wallet_cluster", "new_smart_wallet"}
+TRADE_EVENT_TYPES = {"tracked_wallet_buy", "tracked_wallet_sell"}
+
+
+def target_chat(event_type: str) -> str:
+    """Wallet alerts go to the wallet group when one is configured; everything else to the main chat."""
     st = get_settings()
-    if not st.telegram_bot_token or not st.telegram_chat_id:
+    if event_type in WALLET_EVENT_TYPES and st.telegram_wallet_chat_id:
+        return st.telegram_wallet_chat_id
+    return st.telegram_chat_id
+
+
+async def send_telegram(text: str, *, chat_id: str | None = None,
+                        transport: httpx.AsyncBaseTransport | None = None) -> None:
+    st = get_settings()
+    chat = chat_id or st.telegram_chat_id
+    if not st.telegram_bot_token or not chat:
         raise RuntimeError("Telegram is not configured (TELEGRAM_BOT_TOKEN / TELEGRAM_CHAT_ID)")
     async with httpx.AsyncClient(timeout=15, transport=transport) as c:
         r = await c.post(
             f"https://api.telegram.org/bot{st.telegram_bot_token}/sendMessage",
-            json={"chat_id": st.telegram_chat_id, "text": text, "parse_mode": "HTML",
-                  "disable_web_page_preview": True},
+            json={"chat_id": chat, "text": text, "parse_mode": "HTML", "disable_web_page_preview": True},
         )
         if r.status_code != 200:
             try:
@@ -119,25 +132,15 @@ def telegram_configured() -> bool:
     return bool(st.telegram_bot_token and st.telegram_chat_id)
 
 
-async def dispatch(s: Session, *, transport: httpx.AsyncBaseTransport | None = None) -> dict:
-    """Send pending alerts. Returns counts."""
-    ensure_rules(s)
-    if not telegram_configured():
-        return {"sent": 0, "failed": 0, "skipped": "telegram not configured"}
-    rules = {r.alert_type: r for r in s.scalars(select(AlertRule).where(AlertRule.enabled.is_(True)))}
-    if not rules:
-        return {"sent": 0, "failed": 0}
-    by_event = {ALERT_TYPES[t]["event"]: r for t, r in rules.items()}
+def _pending(s: Session, by_event: dict) -> list[tuple[ActivityEvent, AlertRule, AlertHistory | None]]:
     cutoff = utcnow() - MAX_EVENT_AGE
     events = s.scalars(
         select(ActivityEvent)
         .where(ActivityEvent.event_type.in_(list(by_event)), ActivityEvent.created_at >= cutoff)
-        .order_by(ActivityEvent.id)
+        .order_by(ActivityEvent.occurred_at, ActivityEvent.id)
     ).all()
-    sent = failed = 0
+    out = []
     for ev in events:
-        if sent + failed >= MAX_PER_RUN:
-            break
         if (ev.details or {}).get("backfill"):
             continue
         rule = by_event[ev.event_type]
@@ -148,19 +151,55 @@ async def dispatch(s: Session, *, transport: httpx.AsyncBaseTransport | None = N
             continue
         if not passes(rule, ev):
             continue
-        text = format_message(s, ev)
+        out.append((ev, rule, hist))
+    return out
+
+
+def _batches(pending: list) -> list[list]:
+    """One batch per message: all pending buys/sells of the same wallet are combined; other events alone."""
+    batches, by_wallet = [], {}
+    for item in pending:
+        ev = item[0]
+        if ev.event_type in TRADE_EVENT_TYPES and ev.wallets:
+            w = ev.wallets[0]
+            if w not in by_wallet:
+                by_wallet[w] = []
+                batches.append(by_wallet[w])
+            by_wallet[w].append(item)
+        else:
+            batches.append([item])
+    return batches
+
+
+async def dispatch(s: Session, *, transport: httpx.AsyncBaseTransport | None = None) -> dict:
+    """Send pending alerts. Returns counts (messages and events)."""
+    ensure_rules(s)
+    if not telegram_configured():
+        return {"sent": 0, "failed": 0, "skipped": "telegram not configured"}
+    rules = {r.alert_type: r for r in s.scalars(select(AlertRule).where(AlertRule.enabled.is_(True)))}
+    if not rules:
+        return {"sent": 0, "failed": 0}
+    by_event = {ALERT_TYPES[t]["event"]: r for t, r in rules.items()}
+    sent = failed = messages = 0
+    for batch in _batches(_pending(s, by_event)):
+        if messages >= MAX_PER_RUN:
+            break
+        evs = [b[0] for b in batch]
+        text = format_message(s, evs[0]) if len(evs) == 1 else format_trades(s, evs)
         try:
-            await send_telegram(text, transport=transport)
+            await send_telegram(text, chat_id=target_chat(evs[0].event_type), transport=transport)
             status, err = "sent", None
-            sent += 1
         except Exception as e:
             status, err = "failed", str(e)[:500]
-            failed += 1
             log.warning("telegram send failed: %s", err)
-        if hist:
-            hist.status, hist.error, hist.attempts, hist.sent_at = status, err, hist.attempts + 1, utcnow()
-        else:
-            s.add(AlertHistory(alert_type=rule.alert_type, event_id=ev.id, dedupe_key=ev.dedupe_key,
-                               message=text, status=status, error=err))
+        messages += 1
+        for ev, rule, hist in batch:
+            sent += status == "sent"
+            failed += status == "failed"
+            if hist:
+                hist.status, hist.error, hist.attempts, hist.sent_at = status, err, hist.attempts + 1, utcnow()
+            else:
+                s.add(AlertHistory(alert_type=rule.alert_type, event_id=ev.id, dedupe_key=ev.dedupe_key,
+                                   message=text, status=status, error=err))
         s.commit()
-    return {"sent": sent, "failed": failed}
+    return {"sent": sent, "failed": failed, "messages": messages}

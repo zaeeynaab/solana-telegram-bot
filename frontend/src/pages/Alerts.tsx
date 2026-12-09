@@ -6,6 +6,7 @@ import { attempt, useApi } from "../hooks";
 
 type Rules = {
   telegram_configured: boolean;
+  wallet_group_configured?: boolean;
   rules: { alert_type: string; description: string; enabled: boolean; params: Record<string, any> }[];
   unsupported: { alert_type: string; reason: string }[];
 };
@@ -33,16 +34,22 @@ export default function Alerts() {
     rules.reload();
   };
   const test = async () => { const m = await attempt(() => api.post("/alerts/test")); setErr(m); if (!m) setInfo("Test message sent to Telegram."); };
+  const testWallet = async () => { const m = await attempt(() => api.post("/alerts/test?target=wallet")); setErr(m); if (!m) setInfo("Test message sent to your wallet alerts group."); };
   const dispatch = async () => { try { const r = await api.post<any>("/alerts/dispatch"); setInfo(`Dispatch: ${JSON.stringify(r)}`); hist.reload(); } catch (e: any) { setErr(e.message); } };
   if (rules.loading && !rules.data) return <Loading />;
   return (
     <>
       <div className="page-h">
         <div><h1>Alerts</h1><p className="muted">Telegram notifications for detected events. Each event is sent at most once, and historical backfill never alerts.</p></div>
-        <div className="row"><button onClick={test}>Send test message</button><button onClick={dispatch}>Dispatch pending now</button></div>
+        <div className="row"><button onClick={test}>Send test message</button>{rules.data?.wallet_group_configured && <button onClick={testWallet}>Test wallet group</button>}<button onClick={dispatch}>Dispatch pending now</button></div>
       </div>
       {rules.data && !rules.data.telegram_configured && (
         <Notice kind="warn">Telegram is not configured. Set TELEGRAM_BOT_TOKEN and TELEGRAM_CHAT_ID in the backend environment (see README) to enable delivery. Rules can still be configured.</Notice>
+      )}
+      {rules.data && rules.data.telegram_configured && (
+        <Notice>{rules.data.wallet_group_configured
+          ? "Wallet buys, sells, clusters and new wallets go to your wallet alerts group; CORESIGHT calls go to the bot chat. A wallet's quick trades are combined into one message."
+          : "All alerts go to the bot chat. To send wallet alerts to a separate group, run set_keys.sh (option 8) on the server."}</Notice>
       )}
       <ErrorBox error={err || rules.error} />
       {info && <Notice>{info}</Notice>}

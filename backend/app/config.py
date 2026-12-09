@@ -32,6 +32,8 @@ class Settings(BaseSettings):
 
     telegram_bot_token: str = ""
     telegram_chat_id: str = ""
+    # Optional second chat (e.g. a Telegram group) for wallet alerts: buys, sells, clusters, new wallets.
+    telegram_wallet_chat_id: str = ""
 
     database_url: str = "sqlite:///./data/narrative_radar.db"
 

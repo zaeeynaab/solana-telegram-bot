@@ -199,3 +199,37 @@ def format_message(s: Session, ev: ActivityEvent, now: datetime | None = None) -
     if ev.mint:
         lines.append(f"<code>{ev.mint}</code>")
     return "\n".join(lines)
+
+
+def format_trades(s: Session, evs: list[ActivityEvent], now: datetime | None = None) -> str:
+    """One message for several buys/sells by the same wallet (a burst of quick trades)."""
+    now = now or utcnow()
+    addr = evs[0].wallets[0]
+    who = html.escape(_who(s, addr))
+    buys = sum(e.event_type == "tracked_wallet_buy" for e in evs)
+    sells = len(evs) - buys
+    parts = [f"{buys} buy{'s' if buys != 1 else ''}" if buys else "", f"{sells} sell{'s' if sells != 1 else ''}" if sells else ""]
+    lines = [f"👛 <b>{who}: {' and '.join(p for p in parts if p)}</b>"]
+    for e in sorted(evs, key=lambda e: e.occurred_at):
+        d = e.details or {}
+        sym = html.escape(_sym(s, e.mint))
+        q = f"{num(d.get('quote_amount'))} {html.escape(str(d.get('quote_symbol') or ''))}"
+        if e.event_type == "tracked_wallet_buy":
+            lines.append(f"🟢 Bought {sym}: spent {q} · {local_time(e.occurred_at)}")
+        else:
+            lines.append(f"🔴 Sold {sym}: received {q} · {local_time(e.occurred_at)}")
+        call = s.get(Call, e.mint) if e.mint else None
+        if call:
+            lines.append(f"   ℹ️ CORESIGHT called {sym} {ago(call.called_at, now)}")
+        links = [f'<a href="https://dexscreener.com/solana/{e.mint}">Chart</a>']
+        if d.get("signature"):
+            links.append(f'<a href="https://solscan.io/tx/{html.escape(str(d["signature"]))}">Tx</a>')
+        lines.append("   " + " · ".join(links))
+    p = s.get(WalletProfile, addr)
+    if p and p.realized_pnl is not None:
+        wr = f", win rate {p.win_rate:.0f}%" if p.win_rate is not None else ""
+        lines.append(f"📊 Track record: {money(p.realized_pnl)} realized profit{wr}")
+    base = get_settings().public_base_url.rstrip("/")
+    if base:
+        lines.append(f'<a href="{base}/wallets/{addr}">Open wallet</a>')
+    return "\n".join(lines)

@@ -783,6 +783,7 @@ def alert_rules(s: Session = S):
     rules = {r.alert_type: r for r in s.scalars(select(AlertRule))}
     return {
         "telegram_configured": telegram_configured(),
+        "wallet_group_configured": bool(get_settings().telegram_wallet_chat_id),
         "rules": [{"alert_type": t, "description": spec["description"], "enabled": rules[t].enabled,
                    "params": {**spec["params"], **(rules[t].params or {})}} for t, spec in ALERT_TYPES.items()],
         "unsupported": [{"alert_type": k, "reason": v} for k, v in UNSUPPORTED_ALERTS.items()],
@@ -816,11 +817,17 @@ def alert_history(limit: int = Query(100, le=500), s: Session = S):
 
 
 @router.post("/alerts/test")
-async def alert_test():
+async def alert_test(target: str = Query("main", pattern="^(main|wallet)$")):
     if not telegram_configured():
         raise HTTPException(400, "Telegram is not configured on the server (TELEGRAM_BOT_TOKEN / TELEGRAM_CHAT_ID).")
+    chat = None
+    if target == "wallet":
+        chat = get_settings().telegram_wallet_chat_id
+        if not chat:
+            raise HTTPException(400, "No wallet alerts group is set (TELEGRAM_WALLET_CHAT_ID). Run set_keys.sh, option 8.")
     try:
-        await send_telegram("<b>Narrative Radar</b>\nTest alert: Telegram delivery works.")
+        await send_telegram("<b>Narrative Radar</b>\n" + ("👛 Test: wallet buy/sell alerts will arrive in this group."
+                            if target == "wallet" else "Test alert: Telegram delivery works."), chat_id=chat)
     except Exception as e:
         raise HTTPException(502, str(e))
     return {"ok": True}
